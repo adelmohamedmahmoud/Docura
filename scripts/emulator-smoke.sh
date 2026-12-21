@@ -50,6 +50,19 @@ for node in re.finditer(r"<node[^>]*>", xml):
   return 0
 }
 
+# type_into <substring> <label> <text>: tap the field first, so the text lands in the input and
+# not on whatever happens to have focus.
+type_into() {
+  local needle="$1" label="$2" text="$3"
+  if tap_node "$needle" "$label"; then
+    sleep 2
+    adb shell input text "$text"
+    sleep 2
+    return 0
+  fi
+  return 1
+}
+
 alive() { [ -n "$(adb shell pidof "$PKG" | tr -d '\r')" ]; }
 
 echo "workspace: $(pwd)"
@@ -134,7 +147,7 @@ if tap_node "Browse|تصفّح" tab-browse; then
   sleep 8
   if tap_node "New folder|مجلد جديد" new-folder; then
     sleep 6
-    adb shell input text "Smoke"
+    type_into "Folder name|اسم المجلد|Name|الاسم" folder-name "Smoke" || adb shell input text "Smoke"
     sleep 2
     printf '%s\n' "$(dump_ui)" > "$LOGS/ui-folder-sheet.xml"
     if tap_node "Create|إنشاء" folder-create; then
@@ -160,7 +173,7 @@ if tap_node "Tools|الأدوات" tab-tools; then
   printf '%s\n' "$(dump_ui)" > "$LOGS/ui-tools.xml"
   if tap_node "Text to PDF|نص إلى PDF" tool-textpdf; then
     sleep 6
-    adb shell input text "DOCURA smoke test"
+    type_into "Text|النص" tool-text "DOCURA smoke test" || adb shell input text "DOCURA smoke test"
     sleep 2
     if tap_node "Run|تنفيذ" tool-run; then
       sleep 20

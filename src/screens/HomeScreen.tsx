@@ -10,6 +10,7 @@ import { QuickAction } from '../components/QuickAction';
 import { FileRow } from '../components/FileTile';
 import { Thumbnail, kindColor, groupColor } from '../components/Thumbnail';
 import { EmptyState } from '../components/EmptyState';
+import { Sheet } from '../components/Sheet';
 import { Avatar } from '../components/Avatar';
 import { useLibrary } from '../state/libraryStore';
 import { useSettings } from '../state/settingsStore';
@@ -47,10 +48,27 @@ export function HomeScreen({ onOpenSearch, onOpenDocument, onNavigate }: HomeScr
   const name = language === 'ar' ? profile.nameAr : profile.nameEn;
   const today = new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
 
+  const [importing, setImporting] = React.useState(false);
+  const [importFailure, setImportFailure] = React.useState<string | null>(null);
+
+  /**
+   * Import used to be a bare await chain: any rejection from the picker or the index escaped
+   * the press handler, and a release build has no red box to catch it, so the app simply went
+   * away. It now reports the reason on screen and in logcat instead of dying.
+   */
   const handleImport = React.useCallback(async () => {
-    const files = await pickDocuments();
-    if (files.length > 0) await importPickedFiles(files);
-  }, []);
+    if (importing) return;
+    setImporting(true);
+    try {
+      const files = await pickDocuments();
+      if (files.length > 0) await importPickedFiles(files);
+    } catch (error: any) {
+      console.error('[docura] import failed', error);
+      setImportFailure(error?.message ? String(error.message) : String(error));
+    } finally {
+      setImporting(false);
+    }
+  }, [importing]);
 
   const quickActions = [
     { icon: 'plus' as const, label: t('home.import'), tint: theme.colors.accent },
@@ -63,7 +81,8 @@ export function HomeScreen({ onOpenSearch, onOpenDocument, onNavigate }: HomeScr
   ];
 
   return (
-    <Screen>
+    <View style={{ flex: 1 }}>
+      <Screen>
       {/* Welcome */}
       <View style={{ paddingHorizontal: theme.spacing.xxl, flexDirection: theme.row, alignItems: 'flex-start' }}>
         <View style={{ flex: 1 }}>
@@ -216,7 +235,18 @@ export function HomeScreen({ onOpenSearch, onOpenDocument, onNavigate }: HomeScr
           ) : null}
         </>
       )}
-    </Screen>
+      </Screen>
+      {importFailure ? (
+        <Sheet title={t('home.importFailed.title')} onCancel={() => setImportFailure(null)}>
+          <Text variant="callout" color="secondary" style={{ marginBottom: 6 }}>
+            {t('home.importFailed.body')}
+          </Text>
+          <Text variant="footnote" color="tertiary">
+            {importFailure}
+          </Text>
+        </Sheet>
+      ) : null}
+    </View>
   );
 }
 

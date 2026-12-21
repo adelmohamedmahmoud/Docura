@@ -43,7 +43,11 @@ export function SearchScreen({
         </View>
       </View>
 
-      {query.trim() === '' ? (
+      {documents.length === 0 ? (
+        // An empty library answers every query with nothing, which reads as a broken search.
+        // Say why instead.
+        <EmptyState icon="search" title={t('search.noLibrary.title')} body={t('search.noLibrary.body')} />
+      ) : query.trim() === '' ? (
         <EmptyState icon="search" title={t('search.empty.title')} body={t('search.empty.body')} />
       ) : results.length === 0 ? (
         <EmptyState icon="search" title={t('search.noResults.title')} body={t('search.noResults.body')} />
