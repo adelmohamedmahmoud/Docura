@@ -167,24 +167,50 @@ fi
 
 adb logcat -c || true
 
-# A small but real PDF for the import flow to pick up.
+# A real one-page PDF with ink on it: a black bar, an orange bar and a line of text. A blank page
+# proves nothing about the reader, because a reader that draws nothing and a reader that draws a
+# blank page look the same.
 python3 - <<'PY'
-lines = [
-    b"%PDF-1.4",
-    b"1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj",
-    b"2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj",
-    b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj",
-    b"trailer<</Root 1 0 R>>",
-    b"%%EOF",
+content = (
+    b"0 0 0 rg 40 700 515 60 re f\n"
+    b"1 0.45 0 rg 40 600 515 60 re f\n"
+    b"0 0 0 rg BT /F1 28 Tf 40 520 Td (DOCURA SMOKE PAGE) Tj ET\n"
+)
+objects = [
+    b"<< /Type /Catalog /Pages 2 0 R >>",
+    b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
+    b"/Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+    b"<< /Length " + str(len(content)).encode() + b" >>\nstream\n" + content + b"endstream",
+    b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
 ]
-open("/tmp/docura-test.pdf", "wb").write(b"\n".join(lines))
+out = bytearray(b"%PDF-1.4\n")
+offsets = []
+for i, body in enumerate(objects, start=1):
+    offsets.append(len(out))
+    out += str(i).encode() + b" 0 obj\n" + body + b"\nendobj\n"
+xref = len(out)
+out += b"xref\n0 " + str(len(objects) + 1).encode() + b"\n0000000000 65535 f \n"
+for off in offsets:
+    out += ("%010d 00000 n \n" % off).encode()
+out += b"trailer\n<< /Size " + str(len(objects) + 1).encode() + b" /Root 1 0 R >>\nstartxref\n"
+out += str(xref).encode() + b"\n%%EOF\n"
+open("/tmp/docura-test.pdf", "wb").write(bytes(out))
 PY
 adb shell mkdir -p /sdcard/Download >/dev/null 2>&1 || true
 adb push /tmp/docura-test.pdf /sdcard/Download/docura-test.pdf 2>&1 | tail -1
 # Tell the media provider about it, or the picker's Recent list can come up empty for a file
 # that was pushed seconds earlier and the import step has nothing to tap.
-adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/docura-test.pdf >/dev/null 2>&1 || true
-sleep 5
+# The scanner is slow under software emulation, and one broadcast was not enough: the picker came
+# up without the file and the whole import step had nothing to tap. Scan until the media provider
+# actually reports it.
+for scan in 1 2 3 4 5 6; do
+  adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/docura-test.pdf >/dev/null 2>&1 || true
+  sleep 5
+  found=$(adb shell content query --uri content://media/external/file --projection _display_name --where "_display_name=\'docura-test.pdf\'" 2>/dev/null | grep -c "docura-test" || true)
+  if [ "${found:-0}" -gt 0 ]; then echo "the media provider lists the test PDF after $scan scan(s)"; break; fi
+done
+if [ "${found:-0}" -eq 0 ]; then echo "note: the media provider never listed the test PDF; the picker may not show it"; fi
 adb shell ls -l /sdcard/Download/ > "$LOGS/downloads.txt" 2>&1
 
 echo "--- launch"
@@ -275,11 +301,12 @@ fi
 
 # Start the rest of the walk from the home screen: anything the tool step left open (a sheet, the
 # keyboard, a result dialog) would otherwise hide the home screen from every later step.
-adb shell input keyevent 4 >/dev/null 2>&1 || true
-sleep 3
-adb shell input keyevent 4 >/dev/null 2>&1 || true
-sleep 3
+# Two Back presses here used to finish the activity, and relaunching it threw the JavaScript
+# context away: the library then came back empty and the reader step had no document to open.
+# Dismiss whatever the tool step left with its own controls, and tap the home tab instead.
 if ! in_app; then adb shell am start -n "$ACT" >/dev/null 2>&1 || true; sleep 10; fi
+tap_node "إلغاء|إغلاق|Cancel|Close" tool-dismiss || true
+sleep 4
 tap_node "Home|الرئيسية" tab-home || true
 sleep 8
 
