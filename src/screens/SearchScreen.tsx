@@ -39,7 +39,9 @@ export function SearchScreen({
           <Icon name={theme.isRTL ? 'chevronRight' : 'chevronLeft'} size={22} color={theme.colors.accent} strokeWidth={2.2} />
         </Pressable>
         <View style={{ flex: 1 }}>
-          <SearchField value={query} placeholder={t('home.search')} onChangeText={setQuery} />
+          {/* Focused on open: the screen exists to take a query, and a field that needs a second
+              tap before it accepts typing reads as a search that does nothing. */}
+          <SearchField value={query} placeholder={t('home.search')} onChangeText={setQuery} autoFocus />
         </View>
       </View>
 

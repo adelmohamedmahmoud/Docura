@@ -14,6 +14,10 @@ export function normalizeForSearch(input: string): string {
     .replace(/ؤ/g, 'و')
     .replace(/ئ/g, 'ي')
     .replace(/ة/g, 'ه')
+    // Arabic-Indic and Persian digits to Latin: a phone's Arabic keyboard types ٢ where the file
+    // name may hold 2, and a search that treats them as different letters finds nothing.
+    .replace(/[\u0660-\u0669]/g, (digit) => String(digit.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, (digit) => String(digit.charCodeAt(0) - 0x06f0))
     .replace(/\s+/g, ' ')
     .trim();
 }

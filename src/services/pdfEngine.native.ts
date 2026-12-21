@@ -53,6 +53,11 @@ class NativePdfSource implements PdfPageSource {
     return null;
   }
 
+  /** Drops the rendered pages so the next request draws them at the new size. */
+  invalidate(): void {
+    this.cache.clear();
+  }
+
   /** Renders a page and caches its reference; the reader calls this ahead of scroll. */
   async prepare(index: number, targetWidthPx: number): Promise<PdfPageRef | null> {
     const existing = this.cache.get(index);

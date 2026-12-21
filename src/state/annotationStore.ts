@@ -28,15 +28,17 @@ function loadRecentColours(): string[] {
   }
 }
 
-export type MarkTool = 'pen' | 'eraser' | 'note' | 'signature';
+export type MarkTool = 'read' | 'pen' | 'eraser' | 'note' | 'signature';
 
 export type AnnotationState = {
   byDocument: ByDocument;
   activeColor: string;
   activeKind: Annotation['kind'];
   /**
-   * 'pen' draws ink or a selection, 'eraser' removes, 'note' places a text note,
-   * 'signature' draws a stroke that is stored as a signature.
+   * 'read' is the reader's normal state and draws nothing: a drag turns the page and a pinch
+   * zooms. 'pen' draws ink or a selection, 'eraser' removes, 'note' places a text note,
+   * 'signature' draws a stroke that is stored as a signature. Drawing is only ever a mode the
+   * user chose; it used to be the default, so every swipe left a mark.
    */
   tool: MarkTool;
   markSize: number;
@@ -65,7 +67,7 @@ export const useAnnotations = create<AnnotationState>()((set, get) => ({
   byDocument: {},
   activeColor: '#FFD60A',
   activeKind: 'highlight',
-  tool: 'pen',
+  tool: 'read',
   markSize: 0.006,
   recentColours: loadRecentColours(),
   addRecentColour: (hex) =>

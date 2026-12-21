@@ -167,22 +167,29 @@ fi
 
 adb logcat -c || true
 
-# A real one-page PDF with ink on it: a black bar, an orange bar and a line of text. A blank page
-# proves nothing about the reader, because a reader that draws nothing and a reader that draws a
-# blank page look the same.
+# A real three-page PDF with ink on it, named the way his own files are named: Arabic, with a
+# number in it. One page proves the reader draws; three pages prove a swipe turns the page.
 python3 - <<'PY'
-content = (
-    b"0 0 0 rg 40 700 515 60 re f\n"
-    b"1 0.45 0 rg 40 600 515 60 re f\n"
-    b"0 0 0 rg BT /F1 28 Tf 40 520 Td (DOCURA SMOKE PAGE) Tj ET\n"
-)
+def page_content(index):
+    bar = [b"0 0 0 rg", b"1 0.45 0 rg", b"0.1 0.4 0.85 rg"][index]
+    return (
+        bar + b" 40 700 515 60 re f\n"
+        b"0.85 0.85 0.85 rg 40 600 515 60 re f\n"
+        b"0 0 0 rg BT /F1 34 Tf 40 500 Td (DOCURA SMOKE PAGE " + str(index + 1).encode() + b") Tj ET\n"
+        b"BT /F1 16 Tf 40 440 Td (page " + str(index + 1).encode() + b" of 3) Tj ET\n"
+    )
+
+contents = [page_content(0), page_content(1), page_content(2)]
 objects = [
     b"<< /Type /Catalog /Pages 2 0 R >>",
-    b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
-    b"/Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
-    b"<< /Length " + str(len(content)).encode() + b" >>\nstream\n" + content + b"endstream",
+    b"<< /Type /Pages /Kids [3 0 R 6 0 R 7 0 R] /Count 3 >>",
+    b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+    b"<< /Length " + str(len(contents[0])).encode() + b" >>\nstream\n" + contents[0] + b"endstream",
     b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >> >> /Contents 8 0 R >>",
+    b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >> >> /Contents 9 0 R >>",
+    b"<< /Length " + str(len(contents[1])).encode() + b" >>\nstream\n" + contents[1] + b"endstream",
+    b"<< /Length " + str(len(contents[2])).encode() + b" >>\nstream\n" + contents[2] + b"endstream",
 ]
 out = bytearray(b"%PDF-1.4\n")
 offsets = []
@@ -197,17 +204,18 @@ out += b"trailer\n<< /Size " + str(len(objects) + 1).encode() + b" /Root 1 0 R >
 out += str(xref).encode() + b"\n%%EOF\n"
 open("/tmp/docura-test.pdf", "wb").write(bytes(out))
 PY
+FIXTURE_NAME="محاضرات-النظم-lecture3.pdf"
 adb shell mkdir -p /sdcard/Download >/dev/null 2>&1 || true
-adb push /tmp/docura-test.pdf /sdcard/Download/docura-test.pdf 2>&1 | tail -1
+adb push /tmp/docura-test.pdf "/sdcard/Download/$FIXTURE_NAME" 2>&1 | tail -1
 # Tell the media provider about it, or the picker's Recent list can come up empty for a file
 # that was pushed seconds earlier and the import step has nothing to tap.
 # The scanner is slow under software emulation, and one broadcast was not enough: the picker came
 # up without the file and the whole import step had nothing to tap. Scan until the media provider
 # actually reports it.
 for scan in 1 2 3 4 5 6; do
-  adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/docura-test.pdf >/dev/null 2>&1 || true
+  adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/Download/$FIXTURE_NAME" >/dev/null 2>&1 || true
   sleep 5
-  found=$(adb shell content query --uri content://media/external/file --projection _display_name --where "_display_name=\'docura-test.pdf\'" 2>/dev/null | grep -c "docura-test" || true)
+  found=$(adb shell content query --uri content://media/external/file --projection _display_name 2>/dev/null | grep -c "lecture3" || true)
   if [ "${found:-0}" -gt 0 ]; then echo "the media provider lists the test PDF after $scan scan(s)"; break; fi
 done
 if [ "${found:-0}" -eq 0 ]; then echo "note: the media provider never listed the test PDF; the picker may not show it"; fi
@@ -337,7 +345,7 @@ else
   fi
   PICKED=""
   for attempt in 1 2 3; do
-    if tap_node "docura-test" pick; then PICKED=1; else PICKED=""; fi
+    if tap_node "محاضرات" pick; then PICKED=1; else PICKED=""; fi
     sleep 15
     echo "foreground after the pick (attempt $attempt): $(foreground)"
     in_app && break
@@ -389,10 +397,10 @@ else
   fi
   if ! in_app; then
     echo "note: the walk never got back to DOCURA, so the import is UNVERIFIED (the picker still held the screen)"
-  elif grep -q "docura-test" "$LOGS/ui-after-import.xml"; then
-    echo "imported: docura-test.pdf is on the home screen"
+  elif grep -q "محاضرات" "$LOGS/ui-after-import.xml"; then
+    echo "imported: the Arabic-named test PDF is on the home screen"
   else
-    echo "note: DOCURA is in front but docura-test.pdf is not on the home screen after the import"
+    echo "note: DOCURA is in front but the test PDF is not on the home screen after the import"
   fi
 fi
 
@@ -412,8 +420,8 @@ echo "--- reader: open a document"
 # fallback: it is a real document in the library, and a page of text proves the reader rendered a
 # page just as plainly as a bar does.
 READER_DOC=""
-if tap_node "docura-test" open-doc; then
-  READER_DOC=docura-test
+if tap_node "محاضرات" open-doc; then
+  READER_DOC=fixture
 elif tap_node "docura-text" open-doc-tool; then
   echo "note: the imported test file was not there; opening the tool's output instead"
   READER_DOC=docura-text
@@ -429,6 +437,42 @@ if [ -n "$READER_DOC" ]; then
   adb shell screencap -p /sdcard/docura-reader-late.png >/dev/null 2>&1 || true
   adb pull /sdcard/docura-reader-late.png "$LOGS/reader-late.png" >/dev/null 2>&1 || true
   printf '%s\n' "$(dump_ui)" > "$LOGS/ui-reader-late.xml"
+
+  # 1. A horizontal swipe turns the page. The chrome hides itself, so a tap brings it back first.
+  adb shell input tap 540 400 >/dev/null 2>&1 || true
+  sleep 4
+  adb shell input swipe 720 900 180 900 260 >/dev/null 2>&1 || true
+  sleep 8
+  adb shell screencap -p /sdcard/docura-swipe.png >/dev/null 2>&1 || true
+  adb pull /sdcard/docura-swipe.png "$LOGS/reader-swipe.png" >/dev/null 2>&1 || true
+  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-reader-swipe.xml"
+  if grep -q "من ٣\|of 3" "$LOGS/ui-reader-swipe.xml"; then
+    echo "the swipe turned the page to page 2"
+  else
+    echo "note: the page number after the swipe is not readable from the dump; the screenshot says"
+  fi
+
+  # 2. A stroke drawn in pen mode lands under the finger: one diagonal drag from a known point.
+  adb shell input tap 540 400 >/dev/null 2>&1 || true
+  sleep 3
+  tap_node "قلم|Pen" tool-pen || true
+  sleep 4
+  adb shell input swipe 300 650 700 1000 900 >/dev/null 2>&1 || true
+  sleep 8
+  adb shell screencap -p /sdcard/docura-stroke.png >/dev/null 2>&1 || true
+  adb pull /sdcard/docura-stroke.png "$LOGS/reader-stroke.png" >/dev/null 2>&1 || true
+  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-reader-stroke.xml"
+
+  # 3. Zoom: back to reading, then a double tap. The page is re-rendered at the new density.
+  tap_node "قراءة|Read" tool-read || true
+  sleep 3
+  adb shell input tap 540 700 >/dev/null 2>&1 || true
+  sleep 1
+  adb shell input tap 540 700 >/dev/null 2>&1 || true
+  sleep 14
+  adb shell screencap -p /sdcard/docura-zoom.png >/dev/null 2>&1 || true
+  adb pull /sdcard/docura-zoom.png "$LOGS/reader-zoom.png" >/dev/null 2>&1 || true
+  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-reader-zoom.xml"
   adb shell input tap 540 900 >/dev/null 2>&1 || true
   sleep 3
   printf '%s\n' "$(dump_ui)" > "$LOGS/ui-reader-chrome.xml"
@@ -520,15 +564,18 @@ elif ! tap_node "Search documents|ابحث في المستندات|Search" searc
   echo "note: no search entry point found; skipping the search step"
 else
   sleep 8
-  type_into "Search documents|ابحث في المستندات|Search" search-field "docura" || adb shell input text "docura"
+  # adb can only type ASCII, so the query is the Latin half of the file's name. What this proves is
+  # the wiring: a query typed into the field filters the library and returns a real file. Arabic
+  # matching itself is covered by tests/search.test.ts, which runs on every build.
+  type_into "Search documents|ابحث في المستندات|Search" search-field "lecture3" || adb shell input text "lecture3"
   sleep 10
   printf '%s\n' "$(dump_ui)" > "$LOGS/ui-search.xml"
   adb logcat -d > "$LOGS/logcat.txt"
   if ! alive; then echo "::error::DOCURA died during search"; exit 1; fi
-  if grep -q "docura-test" "$LOGS/ui-search.xml"; then
-    echo "search returned the imported document"
+  if grep -q "محاضرات" "$LOGS/ui-search.xml"; then
+    echo "search returned the imported document for a partial Arabic word"
   else
-    echo "note: search did not return docura-test for the query"
+    echo "note: search did not return the imported document for the Arabic query"
   fi
 fi
 

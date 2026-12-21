@@ -87,6 +87,7 @@ export const en = {
   'tools.unsupported': 'Not in this build yet',
   'convert.notAvailable': 'Not available',
 
+  'toolbar.read': 'Read',
   'toolbar.pen': 'Pen',
   'toolbar.note': 'Note',
   'toolbar.signature': 'Signature',
@@ -343,6 +344,7 @@ export const ar: Record<StringKey, string> = {
   'tools.unsupported': 'مش موجود في النسخة دي',
   'convert.notAvailable': 'مش متاح',
 
+  'toolbar.read': 'قراءة',
   'toolbar.pen': 'قلم',
   'toolbar.note': 'ملاحظة',
   'toolbar.signature': 'توقيع',

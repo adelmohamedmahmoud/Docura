@@ -11,10 +11,12 @@ export type SearchFieldProps = {
   onChangeText?: (value: string) => void;
   onPress?: () => void;
   editable?: boolean;
+  /** Focus the field as soon as the screen opens, so typing goes into it without a tap. */
+  autoFocus?: boolean;
   onSubmit?: () => void;
 };
 
-export function SearchField({ value, placeholder, onChangeText, onPress, editable = true, onSubmit }: SearchFieldProps) {
+export function SearchField({ value, placeholder, onChangeText, onPress, editable = true, autoFocus = false, onSubmit }: SearchFieldProps) {
   const theme = useTheme();
   const height = 44;
 
@@ -24,6 +26,7 @@ export function SearchField({ value, placeholder, onChangeText, onPress, editabl
       {editable ? (
         <TextInput
           value={value}
+          autoFocus={autoFocus}
           onChangeText={onChangeText}
           onSubmitEditing={onSubmit}
           placeholder={placeholder}

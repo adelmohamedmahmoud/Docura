@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Image, PanResponder, Pressable, ScrollView, TextInput, View, useWindowDimensions } from 'react-native';
+import { Image, PanResponder, PixelRatio, Pressable, ScrollView, TextInput, View, useWindowDimensions } from 'react-native';
 import { useI18n, useTheme } from '../design/ThemeProvider';
 import { useInsets } from '../design/insets';
 import { Text } from '../components/Text';
@@ -208,6 +208,24 @@ export function PdfReaderScreen({
   // Explicit pixel box: a percentage width plus an aspect ratio lets a bitmap wider
   // than its box bleed past the edge in some renderers, which cropped real content.
   const pageWidth = Math.floor(windowWidth);
+  /**
+   * Pages are rendered at the screen's real pixel density, not at one bitmap pixel per point.
+   * A phone at 3x is 3 device pixels per point, so a page rendered at the point width was drawn
+   * from a bitmap a third of the screen's resolution and scaled up: soft text and blurry lines,
+   * which is what he meant by the quality not being like the original.
+   */
+  const pixelRatio = Math.max(2, Math.min(3, PixelRatio.get() || 2));
+  const [zoom, setZoom] = useState(1);
+  const pageBoxWidth = Math.round(pageWidth * zoom);
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  // A page is re-rendered at the higher density when the user zooms, so zoom sharpens the page
+  // instead of stretching the bitmap that was already there.
+  useEffect(() => {
+    source.invalidate?.();
+    attemptedPages.current.clear();
+    setPrepared((value) => value + 1);
+  }, [zoom, source]);
 
   useEffect(() => {
     if (initialPage <= 0) return undefined;
@@ -239,7 +257,7 @@ export function PdfReaderScreen({
         if (source.page(index)) continue;
         attemptedPages.current.add(index);
         try {
-          await prepare(index, pageWidth);
+          await prepare(index, Math.round(pageBoxWidth * pixelRatio));
         } catch (error) {
           console.error('[docura] rendering page failed', index, error);
         }
@@ -250,7 +268,71 @@ export function PdfReaderScreen({
     return () => {
       live = false;
     };
-  }, [current, source, pageWidth, prepared]);
+  }, [current, source, pageBoxWidth, pixelRatio, prepared]);
+
+  // Where each page sits inside the scroll content, so a page turn can scroll to it and a
+  // stroke can be mapped back to page coordinates.
+  const pageOffsets = useRef<Record<number, number>>({});
+  const pageNodes = useRef<Record<number, { measureInWindow: (cb: (x: number, y: number, width: number, height: number) => void) => void } | null>>({});
+  const pageOrigins = useRef<Record<number, { x: number; y: number; width: number; height: number }>>({});
+  const measurePage = (index: number) => {
+    const node = pageNodes.current[index];
+    node?.measureInWindow((x, y, width, height) => {
+      pageOrigins.current[index] = { x, y, width, height };
+    });
+  };
+
+  const goToPage = (index: number) => {
+    const next = Math.min(source.pageCount - 1, Math.max(0, index));
+    setCurrent(next);
+    setReaderPage(next);
+    onPageChange?.(next);
+    const offset = pageOffsets.current[next];
+    if (typeof offset === 'number') scrollRef.current?.scrollTo({ y: Math.max(0, offset - 8), animated: true });
+  };
+
+  const toolRef = useRef(tool);
+  toolRef.current = tool;
+  const currentRef = useRef(current);
+  currentRef.current = current;
+  const goToPageRef = useRef(goToPage);
+  goToPageRef.current = goToPage;
+
+  /**
+   * A horizontal drag turns the page.
+   *
+   * The reader used to leave every touch to the annotation layer, so a swipe drew a stroke
+   * instead of turning the page and the user could not get past page one. The pager is claimed
+   * only for a clearly horizontal drag, only while reading (no drawing tool chosen) and only at
+   * fit width, where there is nothing to pan sideways.
+   */
+  const swipe = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_event, gesture) =>
+        toolRef.current === 'read' &&
+        zoomRef.current === 1 &&
+        Math.abs(gesture.dx) > 14 &&
+        Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.5,
+      onPanResponderRelease: (_event, gesture) => {
+        if (gesture.dx <= -46) goToPageRef.current(currentRef.current + 1);
+        else if (gesture.dx >= 46) goToPageRef.current(currentRef.current - 1);
+      },
+    }),
+  );
+
+  /** Double tap zooms to 2x and back; the page is re-rendered at that density. */
+  const lastTap = useRef(0);
+  const onPageTap = () => {
+    const now = Date.now();
+    if (now - lastTap.current < 320) {
+      lastTap.current = 0;
+      setZoom((value) => (value === 1 ? 2 : 1));
+      return;
+    }
+    lastTap.current = now;
+    setChrome((value) => !value);
+    scheduleHide();
+  };
 
   const handleScroll = (offsetY: number, viewportHeight: number, contentHeight: number) => {
     const usable = Math.max(1, contentHeight - viewportHeight);
@@ -264,8 +346,11 @@ export function PdfReaderScreen({
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: theme.scheme === 'dark' ? '#0B0B0C' : '#E8E8EC' }}>
-      <Pressable onPress={() => { setChrome((value) => !value); scheduleHide(); }} style={{ flex: 1 }}>
+    <View
+      style={{ flex: 1, backgroundColor: theme.scheme === 'dark' ? '#0B0B0C' : '#E8E8EC' }}
+      {...swipe.current.panHandlers}
+    >
+      <Pressable onPress={onPageTap} style={{ flex: 1 }}>
       <ScrollView
         ref={scrollRef}
         contentContainerStyle={{ paddingTop: insets.top + 64, paddingBottom: insets.bottom + 96, alignItems: 'center' }}
@@ -284,30 +369,41 @@ export function PdfReaderScreen({
       >
         {Array.from({ length: source.pageCount }).map((_, index) => {
           const page = source.page(index);
-          const boxWidth = pageWidth;
-          const boxHeight = Math.round(pageWidth / pageAspect(index));
+          const boxWidth = pageBoxWidth;
+          const boxHeight = Math.round(pageBoxWidth / pageAspect(index));
           const pageAnnotations = annotations.filter((annotation) => annotation.page === index);
+          /**
+           * Screen point to page point.
+           *
+           * locationX/locationY are relative to whichever view the touch landed on, so a stroke
+           * that started on top of an existing mark was measured from that mark and the line
+           * landed somewhere else entirely. The touch's window position minus the page's own
+           * window position is the only mapping that stays right at any zoom, on any page, and
+           * while the page is scrolled.
+           */
+          const toPage = (pageX: number, pageY: number) => {
+            const origin = pageOrigins.current[index];
+            const width = origin?.width || boxWidth;
+            const height = origin?.height || boxHeight;
+            const x = origin ? (pageX - origin.x) / width : pageX / width;
+            const y = origin ? (pageY - origin.y) / height : pageY / height;
+            return { x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) };
+          };
+          const drawing = tool !== 'read';
           const responder = PanResponder.create({
-            onStartShouldSetPanResponder: () => true,
-            onMoveShouldSetPanResponder: () => true,
+            // Reading never draws: the page only claims touches once a tool is chosen.
+            onStartShouldSetPanResponder: () => drawing,
+            onMoveShouldSetPanResponder: () => drawing,
             onPanResponderGrant: (event) => {
-              const point = {
-                x: event.nativeEvent.locationX / boxWidth,
-                y: event.nativeEvent.locationY / boxHeight,
-              };
+              measurePage(index);
+              const point = toPage(event.nativeEvent.pageX, event.nativeEvent.pageY);
               setDrag({ page: index, start: point, current: point, path: [point] });
             },
             onPanResponderMove: (event) => {
+              const point = toPage(event.nativeEvent.pageX, event.nativeEvent.pageY);
               setDrag((value) =>
                 value && value.page === index
-                  ? {
-                      ...value,
-                      current: { x: event.nativeEvent.locationX / boxWidth, y: event.nativeEvent.locationY / boxHeight },
-                      path: [
-                        ...value.path,
-                        { x: event.nativeEvent.locationX / boxWidth, y: event.nativeEvent.locationY / boxHeight },
-                      ],
-                    }
+                  ? { ...value, current: point, path: [...value.path, point] }
                   : value,
               );
             },
@@ -374,18 +470,44 @@ export function PdfReaderScreen({
               });
             },
           });
+          const pageHeight = Math.round(pageBoxWidth / pageAspect(index));
           return (
+            // The viewport box stays one screen wide; when the page is zoomed it is the page
+            // inside that pans sideways, so a zoomed page can be read across without the pager
+            // fighting it.
             <View
               key={index}
               style={{
                 width: pageWidth,
-                height: Math.round(pageWidth / pageAspect(index)),
-                overflow: 'hidden',
+                height: pageHeight,
                 marginBottom: 8,
-                backgroundColor: '#FFFFFF',
+                overflow: 'hidden',
                 ...(theme.scheme === 'light'
                   ? { shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 10, shadowOffset: { width: 0, height: 3 } }
                   : {}),
+              }}
+            >
+            <ScrollView
+              horizontal
+              scrollEnabled={zoom > 1}
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ width: pageBoxWidth, height: pageHeight }}
+            >
+            <View
+              ref={(node) => {
+                pageNodes.current[index] = node as unknown as {
+                  measureInWindow: (cb: (x: number, y: number, width: number, height: number) => void) => void;
+                } | null;
+              }}
+              onLayout={(event) => {
+                pageOffsets.current[index] = event.nativeEvent.layout.y;
+                measurePage(index);
+              }}
+              style={{
+                width: pageBoxWidth,
+                height: pageHeight,
+                overflow: 'hidden',
+                backgroundColor: '#FFFFFF',
               }}
             >
               {page ? (
@@ -472,6 +594,8 @@ export function PdfReaderScreen({
                 ) : null}
               </View>
             </View>
+            </ScrollView>
+            </View>
           );
         })}
       </ScrollView>
@@ -527,20 +651,30 @@ export function PdfReaderScreen({
             </View>
           </Glass>
 
+          {/* The tool row is wide: a colour, three recents, five tools, three sizes and two history
+              buttons. On a narrow phone it would run past the screen edge and clip the last of
+              them, so it scrolls sideways instead. */}
           <Glass
             cornerRadius={theme.radius.pill}
             intensity="panel"
             style={{
               position: 'absolute',
               bottom: insets.bottom + 70,
-              alignSelf: 'center',
-              flexDirection: theme.row,
-              alignItems: 'center',
-              paddingHorizontal: theme.spacing.md,
+              left: theme.spacing.md,
+              right: theme.spacing.md,
               paddingVertical: theme.spacing.sm,
-              gap: theme.spacing.md,
             }}
           >
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{
+                flexDirection: theme.row,
+                alignItems: 'center',
+                paddingHorizontal: theme.spacing.md,
+                gap: theme.spacing.md,
+              }}
+            >
             <Pressable
               onPress={() => setPickerOpen(true)}
               accessibilityLabel={t('picker.title')}
@@ -570,6 +704,7 @@ export function PdfReaderScreen({
             ))}
             {(
               [
+                { key: 'read', icon: 'move' },
                 { key: 'pen', icon: 'pen' },
                 { key: 'note', icon: 'text' },
                 { key: 'signature', icon: 'signature' },
@@ -624,6 +759,7 @@ export function PdfReaderScreen({
             <Pressable onPress={() => redoAnnotation(docKey)} accessibilityLabel={t('common.done')} style={{ paddingHorizontal: 6 }}>
               <Icon name="arrowRight" size={18} color={theme.colors.textPrimary} strokeWidth={2} />
             </Pressable>
+            </ScrollView>
           </Glass>
 
           <Glass
@@ -643,11 +779,7 @@ export function PdfReaderScreen({
                 return (
                   <Pressable
                     key={index}
-                    onPress={() => {
-                      scrollRef.current?.scrollTo({ y: 0, animated: true });
-                      setCurrent(index);
-                      setReaderPage(index);
-                    }}
+                    onPress={() => goToPage(index)}
                     style={{
                       width: 34,
                       height: 46,

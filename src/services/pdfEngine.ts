@@ -29,6 +29,11 @@ export type PdfPageSource = {
    * reader asks for the pages it is about to show.
    */
   prepare?(index: number, targetWidthPx: number): Promise<PdfPageRef | null>;
+  /**
+   * Drops rendered pages so they are drawn again at a new density, which is what a zoom needs:
+   * scaling the bitmap that is already there would only magnify the blur.
+   */
+  invalidate?(): void;
   /** Text layer for search, when the document has one. Null for scanned pages. */
   textForPage?(index: number): string | null;
 };
