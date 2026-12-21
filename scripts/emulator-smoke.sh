@@ -63,6 +63,42 @@ type_into() {
   return 1
 }
 
+# The runner declares the emulator booted when sys.boot_completed flips, but on software
+# emulation the system server lags behind it by minutes: `cmd package`, `am` and `settings`
+# then answer "Can't find service", the install dies with a broken pipe, and the run fails
+# looking like an app crash. Wait for the services the walk actually uses.
+wait_ready() {
+  local deadline=$((SECONDS + 1500)) boot pkg
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    boot=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r\n')
+    pkg=$(adb shell cmd package list packages 2>/dev/null | head -n 1 | tr -d '\r\n')
+    if [ "$boot" = "1" ] && [ -n "$pkg" ] && adb shell service check activity 2>/dev/null | grep -q found; then
+      echo "system services ready after ${SECONDS}s"
+      adb shell input keyevent 82 >/dev/null 2>&1 || true
+      adb shell settings put system screen_off_timeout 2147483647 >/dev/null 2>&1 || true
+      return 0
+    fi
+    sleep 15
+  done
+  echo "system services never came up within 25 minutes (boot=$boot)"
+  return 1
+}
+
+install_apk() {
+  local i out
+  for i in 1 2 3; do
+    out=$(adb install -r "$APK" 2>&1)
+    printf '%s\n' "$out" | tee "$LOGS/install.txt"
+    case "$out" in
+      *Success*) return 0 ;;
+    esac
+    echo "install attempt $i failed; waiting 30s and rechecking the services"
+    sleep 30
+    wait_ready || true
+  done
+  return 1
+}
+
 alive() { [ -n "$(adb shell pidof "$PKG" | tr -d '\r')" ]; }
 
 echo "workspace: $(pwd)"
@@ -71,8 +107,19 @@ echo "device api: $(adb shell getprop ro.build.version.sdk | tr -d '\r')"
 echo "--- packaged libc++_shared.so (React Native's copy for x86_64 is ddcb87ced2cdb2702e985a45bdd675d6)"
 unzip -p "$APK" lib/x86_64/libc++_shared.so 2>/dev/null | md5sum
 
+echo "--- wait for the emulator's system services"
+if ! wait_ready; then
+  echo "::error::harness: the emulator's system services never came up; nothing about DOCURA was tested"
+  adb logcat -d > "$LOGS/logcat.txt" 2>/dev/null || true
+  exit 1
+fi
+
 echo "--- install"
-adb install -r "$APK" 2>&1 | tee "$LOGS/install.txt"
+if ! install_apk; then
+  echo "::error::harness: adb could not install the APK on the emulator"
+  adb logcat -d > "$LOGS/logcat.txt" 2>/dev/null || true
+  exit 1
+fi
 adb logcat -c || true
 
 # A small but real PDF for the import flow to pick up.
@@ -91,7 +138,14 @@ adb push /tmp/docura-test.pdf /sdcard/Download/docura-test.pdf 2>&1 | tail -1
 adb shell ls -l /sdcard/Download/ > "$LOGS/downloads.txt" 2>&1
 
 echo "--- launch"
-adb shell am start -W -n "$ACT" 2>&1 | tee "$LOGS/am-start.txt"
+for attempt in 1 2 3; do
+  start_out=$(adb shell am start -W -n "$ACT" 2>&1)
+  printf '%s\n' "$start_out" | tee "$LOGS/am-start.txt"
+  case "$start_out" in
+    *"Can't find service"*|*Exception*|*Error*) echo "start attempt $attempt did not reach the app; waiting"; sleep 20 ;;
+    *) break ;;
+  esac
+done
 for i in $(seq 1 40); do
   alive && { echo "launched, pid $(adb shell pidof "$PKG" | tr -d '\r') on check $i"; break; }
   sleep 5
@@ -100,12 +154,12 @@ sleep 20
 if ! alive; then echo "::error::DOCURA did not stay up after launch"; adb logcat -d > "$LOGS/logcat.txt"; exit 1; fi
 
 echo "--- import flow: tap the import action"
-if ! tap_node "Import document|استيراد مستند" import; then
+if ! tap_node "Import document|استيراد مستند|Import" import; then
   echo "::error::import action not found on the home screen"
   adb logcat -d > "$LOGS/logcat.txt"
   exit 1
 fi
-sleep 12
+sleep 25
 printf '%s\n' "$(dump_ui)" > "$LOGS/ui-picker.xml"
 if ! alive; then
   echo "::error::DOCURA died when the picker opened"

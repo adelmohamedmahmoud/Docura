@@ -32,6 +32,10 @@ on:
         type: choice
         options: [assembleRelease, assembleDebug]
         default: assembleRelease
+      smoke_only:
+        description: 'Skip the delivered-APK job and run only the emulator walk (the smoke job builds its own x86_64 APK)'
+        type: boolean
+        default: false
   push:
     tags:
       - 'v*'
@@ -42,6 +46,7 @@ concurrency:
 
 jobs:
   apk:
+    if: ${{ github.event.inputs.smoke_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -184,6 +189,9 @@ jobs:
   # the emulator. Same source, same dependencies, same release configuration; only the ABI differs.
   smoke:
     needs: apk
+    # Runs when the delivered-APK job succeeded, or when it was skipped on purpose for a
+    # smoke-only iteration. A failed APK build still stops it.
+    if: ${{ always() && (needs.apk.result == 'success' || needs.apk.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -233,8 +241,11 @@ jobs:
         env:
           ANDROID_I_WANT_MY_TCG: 'yes'
         with:
+          # An AOSP image, not google_apis: the app uses no Google service, and on software
+          # emulation the Play services start-up storm is what kept the system server from
+          # answering for ten minutes after the runner had already called the boot done.
           api-level: 30
-          target: google_apis
+          target: default
           arch: x86_64
           profile: pixel_2
           disable-animations: false
