@@ -157,7 +157,7 @@ export function HomeScreen({ onOpenSearch, onOpenDocument, onNavigate, onFileAct
                   style={{ width: 122 }}
                   accessibilityLabel={doc.name}
                 >
-                  <Thumbnail kind={doc.kind} size={122} aspectRatio={0.95} />
+                  <Thumbnail kind={doc.kind} doc={doc} size={122} aspectRatio={0.95} />
                   <Text variant="footnote" numberOfLines={2} style={{ marginTop: theme.spacing.md, fontWeight: '500' }}>
                     {nameWithoutExtension(doc.name)}
                   </Text>
