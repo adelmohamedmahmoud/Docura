@@ -297,9 +297,25 @@ else
     exit 1
   fi
 
-  if tap_node "docura-test" pick; then
-    sleep 20
-    echo "foreground after the pick: $(foreground)"
+  # The picker shows files in a grid, and the file cards are not clickable nodes in the dump: only
+  # their preview buttons are. Tapping the file name therefore landed on a dead part of the card
+  # and the picker sat there. Switch to the list, where the rows are the clickable nodes, and pick
+  # from there; if a tap still leaves the picker in front, try again from a fresh dump.
+  if ! in_app; then
+    printf '%s\n' "$(dump_ui)" > "$LOGS/ui-picker.xml"
+    if tap_node "List view|عرض القائمة" pick-list; then
+      sleep 8
+      printf '%s\n' "$(dump_ui)" > "$LOGS/ui-picker-list.xml"
+    fi
+  fi
+  PICKED=""
+  for attempt in 1 2 3; do
+    if tap_node "docura-test" pick; then PICKED=1; else PICKED=""; fi
+    sleep 15
+    echo "foreground after the pick (attempt $attempt): $(foreground)"
+    in_app && break
+  done
+  if [ -n "$PICKED" ]; then
     if ! in_app; then
       # The picker is opened for several files at once, so the row may only be selected and a
       # confirmation is what returns it. Try the confirmation, then the keyboard path, then a
@@ -364,12 +380,28 @@ if ! in_app; then
   echo "foreground before the folder step: $(foreground)"
 fi
 
-echo "--- reader: open the imported document"
+echo "--- reader: open a document"
+# The test PDF is the one with the visible bars, so it is tried first. The tool's own output is the
+# fallback: it is a real document in the library, and a page of text proves the reader rendered a
+# page just as plainly as a bar does.
+READER_DOC=""
 if tap_node "docura-test" open-doc; then
+  READER_DOC=docura-test
+elif tap_node "docura-text" open-doc-tool; then
+  echo "note: the imported test file was not there; opening the tool's output instead"
+  READER_DOC=docura-text
+fi
+if [ -n "$READER_DOC" ]; then
   sleep 25
   printf '%s\n' "$(dump_ui)" > "$LOGS/ui-reader.xml"
   adb shell screencap -p /sdcard/docura-reader.png >/dev/null 2>&1 || true
   adb pull /sdcard/docura-reader.png "$LOGS/reader.png" >/dev/null 2>&1 || true
+  # A page is rendered lazily, and on a software-emulated CPU the first page can take longer than
+  # the dump above: a second photograph a little later is what says whether it ever arrived.
+  sleep 20
+  adb shell screencap -p /sdcard/docura-reader-late.png >/dev/null 2>&1 || true
+  adb pull /sdcard/docura-reader-late.png "$LOGS/reader-late.png" >/dev/null 2>&1 || true
+  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-reader-late.xml"
   adb shell input tap 540 900 >/dev/null 2>&1 || true
   sleep 3
   printf '%s\n' "$(dump_ui)" > "$LOGS/ui-reader-chrome.xml"
