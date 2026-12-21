@@ -86,9 +86,15 @@ export function PdfReaderScreen({
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // The rail and header hide themselves: a reader must never cover the page.
+  const toolsOpenRef = useRef(toolsOpen);
+  toolsOpenRef.current = toolsOpen;
   const scheduleHide = () => {
     if (hideTimer.current) clearTimeout(hideTimer.current);
-    hideTimer.current = setTimeout(() => setChrome(false), 2200);
+    // A pen row the user opened stays put. The chrome used to put itself away two seconds after
+    // it appeared, and it took the floating pen and colour row with it mid-drawing.
+    hideTimer.current = setTimeout(() => {
+      if (!toolsOpenRef.current) setChrome(false);
+    }, 4500);
   };
 
   useEffect(() => {
@@ -259,7 +265,7 @@ export function PdfReaderScreen({
     const prepare = source.prepare?.bind(source);
     if (!prepare) return undefined;
     let live = true;
-    const wanted = [current, current + 1, current - 1].filter(
+    const wanted = [current, current + 1, current + 2, current - 1].filter(
       (index) => index >= 0 && index < source.pageCount && !attemptedPages.current.has(index),
     );
     void (async () => {
@@ -280,6 +286,25 @@ export function PdfReaderScreen({
     };
   }, [current, source, pageBoxWidth, pixelRatio, prepared]);
 
+  // A page whose bitmap never arrived must not stay a white void. The reader asks again for the
+  // page it is showing a few times; without this one failed render left a blank sheet under the
+  // chrome that looked exactly like a document that had lost its content.
+  const pageRetries = useRef(0);
+  useEffect(() => {
+    pageRetries.current = 0;
+  }, [current]);
+  useEffect(() => {
+    if (source.page(current)) return undefined;
+    if (pageRetries.current >= 3) return undefined;
+    const timer = setTimeout(() => {
+      if (source.page(current)) return;
+      pageRetries.current += 1;
+      attemptedPages.current.delete(current);
+      setPrepared((value) => value + 1);
+    }, 2500);
+    return () => clearTimeout(timer);
+  }, [current, prepared, source]);
+
   // Where each page sits inside the scroll content, so a page turn can scroll to it and a
   // stroke can be mapped back to page coordinates.
   const pageOffsets = useRef<Record<number, number>>({});
@@ -292,8 +317,13 @@ export function PdfReaderScreen({
     });
   };
 
+  const turnGuard = useRef(0);
   const goToPage = (index: number) => {
     const next = Math.min(source.pageCount - 1, Math.max(0, index));
+    // While a turn is scrolling, the scroll events must not vote on which page this is: the
+    // animated scroll passes through other pages and used to move the reader past the one asked
+    // for.
+    turnGuard.current = Date.now() + 900;
     setCurrent(next);
     setReaderPage(next);
     onPageChange?.(next);
@@ -344,10 +374,27 @@ export function PdfReaderScreen({
     scheduleHide();
   };
 
-  const handleScroll = (offsetY: number, viewportHeight: number, contentHeight: number) => {
-    const usable = Math.max(1, contentHeight - viewportHeight);
-    const ratio = Math.min(1, Math.max(0, offsetY / usable));
-    const index = Math.round(ratio * (source.pageCount - 1));
+  /**
+   * Which page the viewport is showing, read from where each page actually sits.
+   *
+   * This used to divide the offset by the content height, which assumes every page is the same
+   * height and clamps to the last page once the scroll reaches the bottom: one swipe from page
+   * one landed on page three. The offsets are measured on layout, so they hold for pages of
+   * different heights and for a scroll that overshoots.
+   */
+  const indexAt = (offsetY: number, viewportHeight: number) => {
+    let found = 0;
+    for (let index = 0; index < source.pageCount; index += 1) {
+      const top = pageOffsets.current[index];
+      if (typeof top !== 'number') continue;
+      if (offsetY + viewportHeight * 0.35 >= top) found = index;
+    }
+    return found;
+  };
+
+  const handleScroll = (offsetY: number, viewportHeight: number, _contentHeight: number) => {
+    if (Date.now() < turnGuard.current) return;
+    const index = indexAt(offsetY, viewportHeight);
     if (index !== current) {
       setCurrent(index);
       setReaderPage(index);
@@ -366,7 +413,9 @@ export function PdfReaderScreen({
         contentContainerStyle={{ paddingTop: insets.top + 64, paddingBottom: insets.bottom + 96, alignItems: 'center' }}
         showsVerticalScrollIndicator={false}
         scrollEventThrottle={16}
-        onScrollBeginDrag={() => setChrome(false)}
+        onScrollBeginDrag={() => {
+          if (!toolsOpenRef.current) setChrome(false);
+        }}
         onScrollEndDrag={scheduleHide}
         onMomentumScrollEnd={scheduleHide}
         onScroll={(event) =>
@@ -526,7 +575,17 @@ export function PdfReaderScreen({
                   style={{ width: '100%', height: '100%', objectFit: 'contain' }}
                   resizeMode="contain"
                 />
-              ) : null}
+              ) : (
+                <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+                  <Text
+                    variant="caption1"
+                    color="secondary"
+                    accessibilityLabel={`page ${index + 1} of ${source.pageCount}`}
+                  >
+                    {`${n(index + 1)} ${t('common.of')} ${n(source.pageCount)}`}
+                  </Text>
+                </View>
+              )}
 
               {/* Annotation overlay, positioned from page-relative coordinates */}
               <View style={{ position: 'absolute', left: 0, top: 0, width: boxWidth, height: boxHeight }} {...responder.panHandlers}>
@@ -840,6 +899,30 @@ export function PdfReaderScreen({
           </Glass>
         </>
       ) : null}
+
+      {/* The page you are on, on screen whenever the chrome has put itself away. The header says
+          it while the header is there; with nothing on screen a page turn was indistinguishable
+          from a reader that had lost the document. */}
+      {chrome ? null : (
+        <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: insets.bottom + 26, alignItems: 'center' }}>
+          <View
+            style={{
+              paddingHorizontal: theme.spacing.md,
+              paddingVertical: 6,
+              borderRadius: theme.radius.pill,
+              backgroundColor: theme.scheme === 'dark' ? 'rgba(18,18,20,0.78)' : 'rgba(255,255,255,0.86)',
+            }}
+          >
+            <Text
+              variant="caption2"
+              style={{ fontWeight: '600' }}
+              accessibilityLabel={`صفحة ${current + 1} من ${source.pageCount} · page ${current + 1} of ${source.pageCount}`}
+            >
+              {`${current + 1} / ${source.pageCount}`}
+            </Text>
+          </View>
+        </View>
+      )}
       {downloadResult ? (
         <Pressable
           onPress={() => setDownloadResult(null)}

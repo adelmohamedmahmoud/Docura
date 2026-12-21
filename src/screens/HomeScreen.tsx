@@ -149,7 +149,14 @@ export function HomeScreen({ onOpenSearch, onOpenDocument, onNavigate, onFileAct
               contentContainerStyle={{ paddingHorizontal: theme.spacing.xxl, gap: theme.spacing.lg }}
             >
               {recents.map((doc) => (
-                <Pressable key={doc.id} onPress={() => onOpenDocument(doc.id)} style={{ width: 122 }} accessibilityLabel={doc.name}>
+                <Pressable
+                  key={doc.id}
+                  onPress={() => onOpenDocument(doc.id)}
+                  onLongPress={() => onFileActions?.(doc)}
+                  delayLongPress={280}
+                  style={{ width: 122 }}
+                  accessibilityLabel={doc.name}
+                >
                   <Thumbnail kind={doc.kind} size={122} aspectRatio={0.95} />
                   <Text variant="footnote" numberOfLines={2} style={{ marginTop: theme.spacing.md, fontWeight: '500' }}>
                     {nameWithoutExtension(doc.name)}

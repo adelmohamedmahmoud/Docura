@@ -415,6 +415,24 @@ if ! in_app; then
   echo "foreground before the folder step: $(foreground)"
 fi
 
+# reveal_chrome <label>: the reader's chrome hides itself, and a tap toggles it, so a single
+# blind tap can just as easily put the row away. Tap until the pen control is actually on screen.
+reveal_chrome() {
+  local label="$1" xml attempt
+  for attempt in 1 2 3; do
+    xml="$(dump_ui)"
+    printf '%s\n' "$xml" > "$LOGS/ui-$label-$attempt.xml"
+    if printf '%s' "$xml" | grep -q "القلم والألوان\|Pen and colours"; then
+      echo "the reader chrome is on screen"
+      return 0
+    fi
+    adb shell input tap 540 400 >/dev/null 2>&1 || true
+    sleep 4
+  done
+  echo "note: the reader chrome did not come back after three taps; see ui-$label-*.xml"
+  return 1
+}
+
 echo "--- reader: open a document"
 # The test PDF is the one with the visible bars, so it is tried first. The tool's own output is the
 # fallback: it is a real document in the library, and a page of text proves the reader rendered a
@@ -438,28 +456,52 @@ if [ -n "$READER_DOC" ]; then
   adb pull /sdcard/docura-reader-late.png "$LOGS/reader-late.png" >/dev/null 2>&1 || true
   printf '%s\n' "$(dump_ui)" > "$LOGS/ui-reader-late.xml"
 
-  # 1. A horizontal swipe turns the page. The chrome hides itself, so a tap brings it back first.
-  adb shell input tap 540 400 >/dev/null 2>&1 || true
-  sleep 4
+  # 1. A horizontal swipe turns the page, one page per swipe. The reader keeps the page number
+  # on screen once its chrome is away, so the dump says which page it landed on.
   adb shell input swipe 720 900 180 900 260 >/dev/null 2>&1 || true
-  sleep 8
+  sleep 14
   adb shell screencap -p /sdcard/docura-swipe.png >/dev/null 2>&1 || true
   adb pull /sdcard/docura-swipe.png "$LOGS/reader-swipe.png" >/dev/null 2>&1 || true
   printf '%s\n' "$(dump_ui)" > "$LOGS/ui-reader-swipe.xml"
-  if grep -q "من ٣\|of 3" "$LOGS/ui-reader-swipe.xml"; then
-    echo "the swipe turned the page to page 2"
+  if grep -q "page 2 of 3" "$LOGS/ui-reader-swipe.xml"; then
+    echo "the swipe turned the page: page 2 of 3 is on screen"
   else
-    echo "note: the page number after the swipe is not readable from the dump; the screenshot says"
+    echo "note: the page after the swipe is not page 2; see reader-swipe.png and ui-reader-swipe.xml"
   fi
 
+  # 1b. A second swipe turns one more page, never two: this is what a swipe landing on page three
+  # from page one looked like before the page index was read from the pages' own positions.
+  adb shell input swipe 720 900 180 900 260 >/dev/null 2>&1 || true
+  sleep 14
+  adb shell screencap -p /sdcard/docura-swipe2.png >/dev/null 2>&1 || true
+  adb pull /sdcard/docura-swipe2.png "$LOGS/reader-swipe2.png" >/dev/null 2>&1 || true
+  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-reader-swipe2.xml"
+  if grep -q "page 3 of 3" "$LOGS/ui-reader-swipe2.xml"; then
+    echo "the second swipe turned to page 3 of 3"
+  else
+    echo "note: the second swipe did not land on page 3; see reader-swipe2.png"
+  fi
+  # Back to page one for the drawing step, so a stroke has a page of its own to land on.
+  adb shell input swipe 180 900 720 900 260 >/dev/null 2>&1 || true
+  sleep 6
+  adb shell input swipe 180 900 720 900 260 >/dev/null 2>&1 || true
+  sleep 10
+  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-reader-back1.xml"
+  echo "the reader is back on: $(grep -o 'page [0-9] of 3' "$LOGS/ui-reader-back1.xml" | head -1)"
+
   # 2. A stroke drawn in pen mode lands under the finger: one diagonal drag from a known point.
-  adb shell input tap 540 400 >/dev/null 2>&1 || true
-  sleep 3
+  reveal_chrome chrome-before-pen || true
   # The pen row floats and starts hidden, so the walk opens it with its own control first.
   tap_node "القلم والألوان|Pen and colours" tool-open || true
   sleep 4
   adb shell screencap -p /sdcard/docura-tools-open.png >/dev/null 2>&1 || true
   adb pull /sdcard/docura-tools-open.png "$LOGS/reader-tools-open.png" >/dev/null 2>&1 || true
+  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-tool-open.xml"
+  if grep -q "القلم والألوان\|Pen and colours" "$LOGS/ui-tool-open.xml"; then
+    echo "the pen row is open"
+  else
+    echo "note: the pen row did not open; see reader-tools-open.png"
+  fi
   tap_node "قلم|Pen" tool-pen || true
   sleep 4
   adb shell input swipe 300 650 700 1000 900 >/dev/null 2>&1 || true
@@ -467,6 +509,11 @@ if [ -n "$READER_DOC" ]; then
   adb shell screencap -p /sdcard/docura-stroke.png >/dev/null 2>&1 || true
   adb pull /sdcard/docura-stroke.png "$LOGS/reader-stroke.png" >/dev/null 2>&1 || true
   printf '%s\n' "$(dump_ui)" > "$LOGS/ui-reader-stroke.xml"
+  if grep -q "القلم والألوان\|Pen and colours" "$LOGS/ui-reader-stroke.xml"; then
+    echo "the pen row stayed on screen while drawing"
+  else
+    echo "note: the pen row was gone by the time the stroke was drawn"
+  fi
 
   # 3. Zoom: back to reading, then a double tap. The page is re-rendered at the new density.
   tap_node "قراءة|Read" tool-read || true
@@ -548,6 +595,14 @@ if in_app; then
   fi
 else
   echo "note: DOCURA is not in front, so the file menu step is skipped"
+fi
+
+# If the long press above opened the document instead of a menu, the walk is inside the reader and
+# every later step would fail for that reason alone. Come back to the home screen first.
+if ! dump_ui | grep -q "إجراءات سريعة"; then
+  echo "note: not on the home screen after the file menu step; pressing back once"
+  adb shell input keyevent 4 >/dev/null 2>&1 || true
+  sleep 8
 fi
 
 echo "--- trash: the deleted file waits there"
