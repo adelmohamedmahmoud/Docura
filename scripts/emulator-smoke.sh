@@ -14,8 +14,19 @@ ACT="$PKG/.MainActivity"
 UI=/sdcard/docura-ui.xml
 
 dump_ui() {
-  adb shell uiautomator dump "$UI" >/dev/null 2>&1
+  # Remove the old dump first: a failed uiautomator run leaves the previous file behind, and
+  # reading that stale file made every screen look identical while the walk was stuck.
+  adb shell rm -f "$UI" >/dev/null 2>&1
+  if ! adb shell uiautomator dump "$UI" >/dev/null 2>&1; then
+    echo "<!-- uiautomator dump failed -->"
+    return 0
+  fi
   adb shell cat "$UI" 2>/dev/null
+}
+
+# What the phone is actually showing, so the log says whether DOCURA or DocumentsUI is in front.
+foreground() {
+  adb shell dumpsys activity activities 2>/dev/null | grep -m1 -o 'ResumedActivity.*' | head -1
 }
 
 # tap_node <substring> <label>: tap the centre of the first node whose text or content-desc
@@ -29,17 +40,35 @@ tap_node() {
 import re, sys
 needles = [n.strip().lower() for n in sys.argv[1].split("|") if n.strip()]
 xml = sys.stdin.read()
+best = None
 for node in re.finditer(r"<node[^>]*>", xml):
     tag = node.group(0)
     text = (re.search(r"text=\"([^\"]*)\"", tag) or [None, ""])[1]
     desc = (re.search(r"content-desc=\"([^\"]*)\"", tag) or [None, ""])[1]
-    if any(n in text.lower() or n in desc.lower() for n in needles):
-        m = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", tag)
-        if m:
-            x1, y1, x2, y2 = map(int, m.groups())
-            print((x1 + x2) // 2, (y1 + y2) // 2)
-            print(f"{text}|{desc}", file=sys.stderr)
-            break
+    low_text, low_desc = text.lower(), desc.lower()
+    # The file picker puts "Preview the file x.pdf" on the thumbnail, which opens a preview
+    # instead of choosing the file; the row text is what selects it.
+    if low_desc.startswith("preview the file") or low_desc.startswith("معاينة"):
+        continue
+    score = 0
+    for n in needles:
+        if low_text == n:
+            score = max(score, 4)
+        elif low_text and n in low_text:
+            score = max(score, 3)
+        elif low_desc and n in low_desc:
+            score = max(score, 1)
+    if score == 0:
+        continue
+    m = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", tag)
+    if not m:
+        continue
+    if best is None or score > best[0]:
+        x1, y1, x2, y2 = map(int, m.groups())
+        best = (score, (x1 + x2) // 2, (y1 + y2) // 2, text, desc)
+if best:
+    print(best[1], best[2])
+    print(f"{best[3]}|{best[4]}", file=sys.stderr)
 ' "$needle" 2>"$LOGS/tap-$label.txt")
   if [ -z "$coords" ]; then
     echo "no node matching '$needle' on screen ($label)"
@@ -175,10 +204,21 @@ if ! tap_node "docura-test" pick; then
   exit 1
 fi
 sleep 15
+echo "foreground after the pick: $(foreground)"
+if ! foreground | grep -q com.docura; then
+  echo "still outside DOCURA; tapping the file row by name once more"
+  adb shell input keyevent 4 >/dev/null 2>&1 || true
+  sleep 4
+  tap_node "docura-test.pdf" pick2 || true
+  sleep 15
+  echo "foreground after the second tap: $(foreground)"
+fi
 adb logcat -d > "$LOGS/logcat.txt"
 adb logcat -d -b crash > "$LOGS/logcat-crash.txt"
 adb shell dumpsys activity activities > "$LOGS/activities.txt" 2>/dev/null || true
 printf '%s\n' "$(dump_ui)" > "$LOGS/ui-after-import.xml"
+echo "--- what the app said about the import"
+grep -n 'import failed\|ReactNativeJS' "$LOGS/logcat.txt" | tail -20 || true
 
 if ! alive; then
   echo "::error::DOCURA died while importing a document"
@@ -268,7 +308,7 @@ if ! tap_node "Search documents|ابحث في المستندات" search-open; t
   echo "note: no search entry point found; skipping the search step"
 else
   sleep 6
-  adb shell input text "docura"
+  type_into "Search documents|ابحث في المستندات|Search" search-field "docura" || adb shell input text "docura"
   sleep 8
   printf '%s\n' "$(dump_ui)" > "$LOGS/ui-search.xml"
   adb logcat -d > "$LOGS/logcat.txt"
