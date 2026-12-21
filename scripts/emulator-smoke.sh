@@ -287,9 +287,17 @@ echo "--- tools: text to PDF needs no input file, so it proves the wiring"
 if tap_node "Tools|الأدوات" tab-tools; then
   sleep 10
   printf '%s\n' "$(dump_ui)" > "$LOGS/ui-tools.xml"
+  # The Create group sits below the fold, so scroll to it before tapping; tapping a node whose
+  # bounds are off-screen lands on whatever happens to be at those coordinates.
+  for swipe in 1 2 3; do
+    adb shell input swipe 540 1400 540 600 300 >/dev/null 2>&1 || true
+    sleep 3
+  done
   if tap_node "Text to PDF|نص إلى PDF" tool-textpdf; then
     sleep 15
-    type_into "Text|النص" tool-text "Hi" || adb shell input text "Hi"
+    # The prompt sheet's field takes focus on open; tapping a node here can hit the scrim and
+    # close the sheet, which is what made the earlier walk miss the Run button.
+    adb shell input text "Hi"
     sleep 4
     if tap_node "Run|تنفيذ" tool-run; then
       sleep 25
