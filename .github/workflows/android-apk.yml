@@ -220,9 +220,9 @@ jobs:
       - name: Build the release variant for the emulator's ABI
         working-directory: android
         run: |
-          mkdir -p smoke-logs
+          mkdir -p "$GITHUB_WORKSPACE/smoke-logs"
           set +e
-          gradle --no-daemon --stacktrace assembleRelease -PreactNativeArchitectures=x86_64 2>&1 | tee smoke-logs/gradle-smoke.log
+          gradle --no-daemon --stacktrace assembleRelease -PreactNativeArchitectures=x86_64 2>&1 | tee "$GITHUB_WORKSPACE/smoke-logs/gradle-smoke.log"
           exit "${PIPESTATUS[0]}"
 
       # This runner is a VM without KVM, so the emulator falls back to software CPU emulation.
@@ -239,41 +239,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-boot-timeout: 1800
-          script: |
-            set -ux
-            LOGS="$(pwd)/smoke-logs"
-            echo "workspace: $(pwd)"
-            mkdir -p "$LOGS"
-            APK=android/app/build/outputs/apk/release/app-release.apk
-            adb install -r "$APK" 2>&1 | tee "$LOGS/install.txt"
-            adb logcat -c
-            adb shell am start -W -n com.docura/.MainActivity 2>&1 | tee "$LOGS/am-start.txt"
-            PID=""
-            for i in $(seq 1 60); do
-              PID=$(adb shell pidof com.docura | tr -d '\r')
-              if [ -n "$PID" ]; then echo "DOCURA process appeared on check $i: $PID"; break; fi
-              if adb logcat -d -b crash 2>/dev/null | grep -q "com\.docura"; then echo "crash buffer mentions com.docura"; break; fi
-              sleep 5
-            done
-            # Stay up for a while: a crash in the first frames is the failure this catches.
-            sleep 30
-            PID_AFTER=$(adb shell pidof com.docura | tr -d '\r')
-            adb logcat -d > "$LOGS/logcat.txt" 2>/dev/null || true
-            adb logcat -d -b crash > "$LOGS/logcat-crash.txt" 2>/dev/null || true
-            adb shell dumpsys activity activities > "$LOGS/activities.txt" 2>/dev/null || true
-            echo "DOCURA pid first=[$PID] after 30s=[$PID_AFTER]"
-            grep -E "topResumedActivity|mResumedActivity" "$LOGS/activities.txt" | head -5 || true
-            grep -A 20 "FATAL EXCEPTION" "$LOGS/logcat.txt" | head -60 || true
-            if [ -z "$PID" ] || [ -z "$PID_AFTER" ]; then echo "::error::DOCURA is not running after launch"; exit 1; fi
-            if grep -q "FATAL EXCEPTION" "$LOGS/logcat.txt"; then echo "::error::FATAL EXCEPTION in logcat"; exit 1; fi
-            RESUMED=""
-            for i in $(seq 1 24); do
-              adb shell dumpsys activity activities > "$LOGS/activities.txt" 2>/dev/null || true
-              if grep -qE "(topResumedActivity|mResumedActivity).*com\.docura" "$LOGS/activities.txt"; then RESUMED=yes; break; fi
-              sleep 5
-            done
-            if [ -z "$RESUMED" ]; then echo "::error::MainActivity never became the resumed activity"; exit 1; fi
-            echo "DOCURA launched, stayed up and reached the foreground."
+          script: bash scripts/emulator-smoke.sh
 
       - name: Keep the emulator logcat either way
         if: always()
