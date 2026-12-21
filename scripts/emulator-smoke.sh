@@ -226,6 +226,14 @@ if tap_node "Tools|الأدوات" tab-tools; then
     # close the sheet, which is what made the earlier walk miss the Run button.
     adb shell input text "Hi"
     sleep 4
+    # The keyboard covers the sheet's action row, and a focused field with a blinking cursor keeps
+    # the UI from ever going idle, so uiautomator returns nothing while it is up. Back closes the
+    # keyboard first (the input method takes that key), which uncovers the Run button and lets the
+    # dump settle. Without this the walk read "no Run button" on a sheet that was plainly open.
+    adb shell input keyevent 4 >/dev/null 2>&1 || true
+    sleep 6
+    adb shell screencap -p /sdcard/docura-sheet2.png >/dev/null 2>&1 || true
+    adb pull /sdcard/docura-sheet2.png "$LOGS/tool-sheet-open.png" >/dev/null 2>&1 || true
     if tap_node "Run|تنفيذ" tool-run; then
       sleep 25
       adb shell screencap -p /sdcard/docura-result.png >/dev/null 2>&1 || true
@@ -235,6 +243,11 @@ if tap_node "Tools|الأدوات" tab-tools; then
       tap_node "Close|إغلاق|إلغاء" tool-close || true
     else
       echo "note: the Run button was not found in the tool sheet"
+      # Leave no sheet or keyboard over the app: an open modal hid the home screen from every
+      # later step in the previous walk, which is why import, reader, folders and search all
+      # reported "not found".
+      adb shell input keyevent 4 >/dev/null 2>&1 || true
+      sleep 4
     fi
   else
     echo "note: the Text to PDF card was not found"
@@ -245,6 +258,16 @@ fi
 adb logcat -d > "$LOGS/logcat.txt"
 adb logcat -d -b crash > "$LOGS/logcat-crash.txt"
 if ! alive; then echo "::error::DOCURA died in the tools flow"; exit 1; fi
+
+# Start the rest of the walk from the home screen: anything the tool step left open (a sheet, the
+# keyboard, a result dialog) would otherwise hide the home screen from every later step.
+adb shell input keyevent 4 >/dev/null 2>&1 || true
+sleep 3
+adb shell input keyevent 4 >/dev/null 2>&1 || true
+sleep 3
+if ! in_app; then adb shell am start -n "$ACT" >/dev/null 2>&1 || true; sleep 10; fi
+tap_node "Home|الرئيسية" tab-home || true
+sleep 8
 
 echo "--- import flow: tap the import action"
 if ! tap_node "Import document|استيراد مستند|Import" import; then
