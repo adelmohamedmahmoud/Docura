@@ -40,3 +40,28 @@ test('relative dates read naturally in both languages', () => {
   assert.match(formatRelativeDate('2026-12-19T12:00:00.000Z', 'en', now), /2 days ago/);
   assert.ok(formatRelativeDate('2026-12-19T12:00:00.000Z', 'ar', now).length > 0);
 });
+
+// The emulator proved why these matter: a Hermes build without Intl.RelativeTimeFormat threw
+// "undefined cannot be used as a constructor" inside the home screen's render, and a release
+// build closed the moment a document was added. The formatter is written out now, so it works
+// with or without Intl.
+test('relative dates are written out, not delegated to Intl.RelativeTimeFormat', () => {
+  const now = new Date('2026-12-21T12:00:00Z');
+  assert.equal(formatRelativeDate('2026-12-21T11:59:40Z', 'en', now), 'just now');
+  assert.equal(formatRelativeDate('2026-12-21T11:59:40Z', 'ar', now), 'الآن');
+  assert.equal(formatRelativeDate('2026-12-21T11:58:00Z', 'en', now), '2 minutes ago');
+  assert.equal(formatRelativeDate('2026-12-21T11:58:00Z', 'ar', now), 'قبل دقيقتين');
+  assert.equal(formatRelativeDate('2026-12-21T09:00:00Z', 'en', now), '3 hours ago');
+  assert.equal(formatRelativeDate('2026-12-21T09:00:00Z', 'ar', now), 'قبل ٣ ساعات');
+  assert.equal(formatRelativeDate('2026-12-19T12:00:00Z', 'en', now), '2 days ago');
+  assert.equal(formatRelativeDate('2026-12-19T12:00:00Z', 'ar', now), 'قبل يومين');
+  assert.equal(formatRelativeDate('2026-12-13T12:00:00Z', 'en', now), '1 week ago');
+  assert.equal(formatRelativeDate('2026-12-13T12:00:00Z', 'ar', now), 'قبل أسبوع');
+});
+
+test('a relative date never throws, whatever the timestamp says', () => {
+  const now = new Date('2026-12-21T12:00:00Z');
+  assert.doesNotThrow(() => formatRelativeDate('2026-01-02T12:00:00Z', 'en', now));
+  assert.doesNotThrow(() => formatRelativeDate('2027-01-02T12:00:00Z', 'ar', now));
+  assert.doesNotThrow(() => formatRelativeDate('not a date', 'en', now));
+});

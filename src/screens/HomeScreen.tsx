@@ -28,6 +28,15 @@ export type HomeScreenProps = {
   onNavigate: (tab: TabKey) => void;
 };
 
+/** Today's date, with a plain fallback: a missing formatter must not take the screen down. */
+function formatToday(locale: string): string {
+  try {
+    return new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
+  } catch {
+    return new Date().toDateString();
+  }
+}
+
 function greetingKey(hour: number) {
   if (hour < 12) return 'greeting.morning' as const;
   if (hour < 18) return 'greeting.afternoon' as const;
@@ -46,7 +55,7 @@ export function HomeScreen({ onOpenSearch, onOpenDocument, onNavigate }: HomeScr
   const kinds = countByKind(documents);
   const locale = language === 'ar' ? 'ar-EG' : 'en-US';
   const name = language === 'ar' ? profile.nameAr : profile.nameEn;
-  const today = new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
+  const today = formatToday(locale);
 
   const [importing, setImporting] = React.useState(false);
   const [importFailure, setImportFailure] = React.useState<string | null>(null);

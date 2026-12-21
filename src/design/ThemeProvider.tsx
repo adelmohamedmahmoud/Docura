@@ -44,7 +44,13 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     return {
       theme,
       t: (key: StringKey) => dict[key],
-      n: (value2: number) => new Intl.NumberFormat(locale).format(value2),
+      n: (value2: number) => {
+        try {
+          return new Intl.NumberFormat(locale).format(value2);
+        } catch {
+          return String(value2);
+        }
+      },
       language,
     };
   }, [scheme, accent, language, glassMode, fontScale, reduceMotion, reduceTransparency, batterySaver, apiLevel]);

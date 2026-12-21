@@ -35,8 +35,23 @@ export function filterDocuments(documents: DocumentItem[], query: DocumentQuery)
   });
 }
 
+/**
+ * A collator, or a plain comparison when the engine has none.
+ *
+ * Intl.Collator is not guaranteed on every Hermes build, and an unguarded `new` on a missing
+ * constructor throws inside render, which closes a release build. Sorting a list must never
+ * be able to do that.
+ */
+function makeCollator(): { compare(a: string, b: string): number } {
+  try {
+    return new Intl.Collator(['ar', 'en'], { numeric: true, sensitivity: 'base' });
+  } catch {
+    return { compare: (a: string, b: string) => a.localeCompare(b) };
+  }
+}
+
 export function sortDocuments(documents: DocumentItem[], key: SortKey, direction: SortDirection = 'asc'): DocumentItem[] {
-  const collator = new Intl.Collator(['ar', 'en'], { numeric: true, sensitivity: 'base' });
+  const collator = makeCollator();
   const sorted = [...documents].sort((a, b) => {
     switch (key) {
       case 'name': return collator.compare(a.name, b.name);

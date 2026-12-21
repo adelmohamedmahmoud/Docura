@@ -10,7 +10,7 @@ export function formatBytes(bytes: number, language: 'ar' | 'en' = 'en'): string
   if (!Number.isFinite(bytes) || bytes < 0) return '—';
   const locale = language === 'ar' ? 'ar-EG' : 'en-US';
   const units = UNITS[language];
-  if (bytes < 1000) return `${new Intl.NumberFormat(locale).format(Math.round(bytes))} ${units[0]}`;
+  if (bytes < 1000) return `${formatNumber(Math.round(bytes), locale)} ${units[0]}`;
   let value = bytes;
   let unit = 0;
   while (value >= 1000 && unit < units.length - 1) {
@@ -18,7 +18,7 @@ export function formatBytes(bytes: number, language: 'ar' | 'en' = 'en'): string
     unit += 1;
   }
   const digits = value >= 100 ? 0 : 1;
-  const number = new Intl.NumberFormat(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value);
+  const number = formatNumber(value, locale, digits);
   return `${number} ${units[unit]}`;
 }
 
@@ -97,20 +97,80 @@ export function kindBadge(kind: FileKind): string {
   }
 }
 
+/**
+ * Locale-aware digits, with a plain fallback.
+ *
+ * Every Intl call here is guarded: a Hermes build can ship without a formatter, and a
+ * missing one used to be fatal. `Intl.RelativeTimeFormat` is exactly that case on Android,
+ * where it is absent, and calling it threw "undefined cannot be used as a constructor"
+ * inside the home screen's render, which closed the app the moment a document was added.
+ */
+export function formatNumber(value: number, locale: string, digits?: number): string {
+  try {
+    const formatter =
+      digits === undefined
+        ? new Intl.NumberFormat(locale)
+        : new Intl.NumberFormat(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    return formatter.format(value);
+  } catch {
+    return digits === undefined ? String(Math.round(value)) : value.toFixed(digits);
+  }
+}
+
+function formatDate(locale: string, date: Date, includeYear: boolean): string {
+  try {
+    return new Intl.DateTimeFormat(locale, {
+      day: 'numeric',
+      month: 'short',
+      year: includeYear ? 'numeric' : undefined,
+    }).format(date);
+  } catch {
+    const day = date.getDate();
+    const month = date.getMonth() + 1;
+    const year = date.getFullYear();
+    return includeYear ? `${day}/${month}/${year}` : `${day}/${month}`;
+  }
+}
+
+/** "قبل دقيقتين" / "2 minutes ago", written out so no Intl.RelativeTimeFormat is needed. */
+function agoArabic(count: number, one: string, two: string, few: string, many: string): string {
+  const digits = formatNumber(count, 'ar-EG');
+  if (count === 1) return `قبل ${one}`;
+  if (count === 2) return `قبل ${two}`;
+  if (count >= 3 && count <= 10) return `قبل ${digits} ${few}`;
+  return `قبل ${digits} ${many}`;
+}
+
+function agoEnglish(count: number, singular: string, plural: string): string {
+  return `${count} ${count === 1 ? singular : plural} ago`;
+}
+
 export function formatRelativeDate(iso: string, language: 'ar' | 'en', now = new Date()): string {
   const then = new Date(iso);
-  const diffMs = now.getTime() - then.getTime();
-  const minutes = Math.round(diffMs / 60000);
   const locale = language === 'ar' ? 'ar-EG' : 'en-US';
-  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
+  const diffMs = now.getTime() - then.getTime();
 
-  if (Math.abs(minutes) < 1) return rtf.format(0, 'minute');
-  if (Math.abs(minutes) < 60) return rtf.format(-minutes, 'minute');
-  const hours = Math.round(minutes / 60);
-  if (Math.abs(hours) < 24) return rtf.format(-hours, 'hour');
-  const days = Math.round(hours / 24);
-  if (Math.abs(days) < 7) return rtf.format(-days, 'day');
-  const weeks = Math.round(days / 7);
-  if (Math.abs(days) < 30) return rtf.format(-weeks, 'week');
-  return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: days > 300 ? 'numeric' : undefined }).format(then);
+  // A future or unreadable timestamp gets the plain date: it is a document, not a countdown.
+  if (!Number.isFinite(diffMs) || diffMs < 0) {
+    return formatDate(locale, then, then.getFullYear() !== now.getFullYear());
+  }
+
+  const minutes = Math.floor(diffMs / 60000);
+  if (minutes < 1) return language === 'ar' ? 'الآن' : 'just now';
+  if (minutes < 60) {
+    return language === 'ar' ? agoArabic(minutes, 'دقيقة', 'دقيقتين', 'دقائق', 'دقيقة') : agoEnglish(minutes, 'minute', 'minutes');
+  }
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) {
+    return language === 'ar' ? agoArabic(hours, 'ساعة', 'ساعتين', 'ساعات', 'ساعة') : agoEnglish(hours, 'hour', 'hours');
+  }
+  const days = Math.floor(hours / 24);
+  if (days < 7) {
+    return language === 'ar' ? agoArabic(days, 'يوم', 'يومين', 'أيام', 'يوم') : agoEnglish(days, 'day', 'days');
+  }
+  if (days < 30) {
+    const weeks = Math.floor(days / 7);
+    return language === 'ar' ? agoArabic(weeks, 'أسبوع', 'أسبوعين', 'أسابيع', 'أسبوع') : agoEnglish(weeks, 'week', 'weeks');
+  }
+  return formatDate(locale, then, days > 300);
 }
