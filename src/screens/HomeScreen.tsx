@@ -79,14 +79,19 @@ export function HomeScreen({ onOpenSearch, onOpenDocument, onNavigate }: HomeScr
     }
   }, [importing]);
 
+  /**
+   * Every quick action now does something. Before this, only Import had a handler and the other
+   * six were dead taps, which is a large part of why the app felt like nothing worked: the first
+   * row a person meets on the home screen answered six of its seven buttons with silence.
+   */
   const quickActions = [
-    { icon: 'plus' as const, label: t('home.import'), tint: theme.colors.accent },
-    { icon: 'file' as const, label: t('action.openPdf'), tint: kindColor('pdf') },
-    { icon: 'merge' as const, label: t('action.convert'), tint: theme.colors.accent },
-    { icon: 'scan' as const, label: t('action.scan'), tint: theme.colors.info },
-    { icon: 'compress' as const, label: t('action.compress'), tint: theme.colors.success },
-    { icon: 'pen' as const, label: t('action.create'), tint: theme.colors.warning },
-    { icon: 'text' as const, label: t('action.extract'), tint: theme.colors.textSecondary },
+    { icon: 'plus' as const, label: t('home.import'), tint: theme.colors.accent, onPress: handleImport },
+    { icon: 'file' as const, label: t('action.openPdf'), tint: kindColor('pdf'), onPress: () => onNavigate('browse') },
+    { icon: 'merge' as const, label: t('action.convert'), tint: theme.colors.accent, onPress: () => onNavigate('tools') },
+    { icon: 'scan' as const, label: t('action.scan'), tint: theme.colors.info, onPress: () => onNavigate('tools') },
+    { icon: 'compress' as const, label: t('action.compress'), tint: theme.colors.success, onPress: () => onNavigate('tools') },
+    { icon: 'pen' as const, label: t('action.create'), tint: theme.colors.warning, onPress: () => onNavigate('tools') },
+    { icon: 'text' as const, label: t('action.extract'), tint: theme.colors.textSecondary, onPress: () => onNavigate('tools') },
   ];
 
   return (
@@ -151,7 +156,7 @@ export function HomeScreen({ onOpenSearch, onOpenDocument, onNavigate }: HomeScr
                     label={action.label}
                     tint={action.tint}
                     fluid
-                    onPress={action.icon === 'plus' ? handleImport : undefined}
+                    onPress={action.onPress}
                   />
                 </View>
               ))}

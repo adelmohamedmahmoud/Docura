@@ -195,6 +195,21 @@ if ! alive; then
   exit 1
 fi
 
+echo "--- quick actions: the first row a person meets"
+if tap_node "تحويل|Convert" quick-convert; then
+  sleep 10
+  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-quick-convert.xml"
+  if grep -q "ضغط إلى حجم" "$LOGS/ui-quick-convert.xml"; then
+    echo "the Convert quick action opened the tools screen"
+  else
+    echo "note: the Convert quick action did nothing visible"
+  fi
+  tap_node "الرئيسية|Home" back-home || true
+  sleep 8
+else
+  echo "note: the Convert quick action was not on the home screen"
+fi
+
 echo "--- import flow: tap the import action"
 if ! tap_node "Import document|استيراد مستند|Import" import; then
   echo "note: the import action was not on the home screen; skipping the import flow"
