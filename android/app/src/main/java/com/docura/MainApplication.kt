@@ -14,10 +14,13 @@ import com.facebook.soloader.SoLoader
 
 class MainApplication : Application(), ReactApplication {
 
+  /** The Application itself, for the package list inside the anonymous host below. */
+  private val self: Application get() = this
+
   override val reactNativeHost: ReactNativeHost =
     object : DefaultReactNativeHost(this) {
       override fun getPackages(): List<ReactPackage> =
-        PackageList(this@MainApplication).packages.apply {
+        PackageList(self).packages.apply {
           add(com.docura.pdf.DocuraPdfPackage())
           add(com.docura.scanner.DocuraScannerPackage())
           add(com.docura.toolkit.DocuraToolkitPackage())

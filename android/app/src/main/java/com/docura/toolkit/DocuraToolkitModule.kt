@@ -478,7 +478,7 @@ class DocuraToolkitModule(private val context: ReactApplicationContext) :
                 val size = (pageHeight * 0.018).toFloat().coerceAtLeast(6f)
                 stream.beginText()
                 stream.setNonStrokingColor(color[0], color[1], color[2])
-                stream.setFont(PDType1Font(PDType1Font.HELVETICA), size)
+                stream.setFont(PDType1Font.HELVETICA, size)
                 stream.newLineAtOffset(px, py - size)
                 stream.showText(op.getString("text"))
                 stream.endText()

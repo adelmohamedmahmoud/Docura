@@ -64,7 +64,7 @@ class DocuraScannerModule(private val context: ReactApplicationContext) :
     pendingScan = promise
     GmsDocumentScanning.getClient(options).getStartScanIntent(activity)
       .addOnSuccessListener { intentSender ->
-        activity.startIntentSenderForResult(intentSender.intentSender, REQUEST_SCAN, null, 0, 0, 0)
+        activity.startIntentSenderForResult(intentSender, REQUEST_SCAN, null, 0, 0, 0)
       }
       .addOnFailureListener { error ->
         pendingScan = null
