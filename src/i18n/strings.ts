@@ -85,6 +85,7 @@ export const en = {
   'tools.result.share': 'Share',
   'tools.error.title': 'That did not finish',
   'tools.unsupported': 'Not in this build yet',
+  'convert.notAvailable': 'Not available',
 
   'toolbar.pen': 'Pen',
   'toolbar.note': 'Note',
@@ -340,6 +341,7 @@ export const ar: Record<StringKey, string> = {
   'tools.result.share': 'مشاركة',
   'tools.error.title': 'العملية ما اكتملتش',
   'tools.unsupported': 'مش موجود في النسخة دي',
+  'convert.notAvailable': 'مش متاح',
 
   'toolbar.pen': 'قلم',
   'toolbar.note': 'ملاحظة',

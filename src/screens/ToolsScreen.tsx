@@ -105,6 +105,14 @@ const orderFrom = (text: string, total: number): number[] => {
   return pages;
 };
 
+const CONVERSION_TOOL: Record<string, StringKey> = {
+  imagesToPdf: 'tool.imagesToPdf',
+  textToPdf: 'tool.textToPdf',
+  pdfToText: 'tool.extractText',
+  pdfToImages: 'tool.extractImages',
+  pdfToPdfCompressed: 'tool.compress',
+};
+
 const TOOL_SPECS: Partial<Record<StringKey, ToolSpec>> = {
   'tool.merge': {
     input: 'files',
@@ -284,6 +292,16 @@ export function ToolsScreen({ previewCompress = false }: ToolsScreenProps) {
     }
   };
 
+  const handleConversion = (conversion: Conversion) => {
+    if (conversion.id === 'pdfToPdfCompressed') {
+      if (compressible) setCompressOpen(true);
+      else setFailure(t('compress.empty'));
+      return;
+    }
+    const key = CONVERSION_TOOL[conversion.id];
+    if (key) void handleTool(key);
+  };
+
   const handleTool = async (key: StringKey) => {
     const spec = TOOL_SPECS[key];
     if (!spec || !toolkitAvailable()) {
@@ -385,7 +403,12 @@ export function ToolsScreen({ previewCompress = false }: ToolsScreenProps) {
 
           <View style={{ marginTop: theme.spacing.lg }}>
             {CONVERSIONS.map((conversion, index) => (
-              <ConversionRow key={conversion.id} conversion={conversion} first={index === 0} />
+              <ConversionRow
+                key={conversion.id}
+                conversion={conversion}
+                first={index === 0}
+                onRun={handleConversion}
+              />
             ))}
           </View>
         </Glass>
@@ -536,26 +559,34 @@ export function ToolsScreen({ previewCompress = false }: ToolsScreenProps) {
   );
 }
 
-function ConversionRow({ conversion, first }: { conversion: Conversion; first: boolean }) {
+function ConversionRow({
+  conversion,
+  first,
+  onRun,
+}: {
+  conversion: Conversion;
+  first: boolean;
+  onRun?: (conversion: Conversion) => void;
+}) {
   const theme = useTheme();
   const { t } = useI18n();
   const support = resolveSupport(conversion, isNativeAvailable);
   const noteKey = limitNoteKey(conversion);
   const ready = support === 'on-device';
 
-  const statusLabel =
-    support === 'on-device'
-      ? t('convert.status.ready')
-      : support === 'pending'
-        ? t('convert.status.pending')
-        : t('convert.status.unsupported');
+  // A row that cannot run says so in words and is dimmed; a row that can run is a button.
+  const statusLabel = ready ? t('convert.status.ready') : t('convert.notAvailable');
 
   return (
-    <View
+    <Pressable
+      onPress={ready && onRun ? () => onRun(conversion) : undefined}
+      accessibilityRole={ready ? 'button' : 'text'}
+      accessibilityLabel={t(('convert.' + conversion.id) as StringKey)}
       style={{
         paddingVertical: theme.spacing.md,
         borderTopWidth: first ? 0 : 1,
         borderTopColor: theme.colors.separator,
+        opacity: ready ? 1 : 0.45,
       }}
     >
       <View style={{ flexDirection: theme.row, alignItems: 'center' }}>
@@ -585,7 +616,7 @@ function ConversionRow({ conversion, first }: { conversion: Conversion; first: b
           {t(noteKey as StringKey)}
         </Text>
       ) : null}
-    </View>
+    </Pressable>
   );
 }
 
