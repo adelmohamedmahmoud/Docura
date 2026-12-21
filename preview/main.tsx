@@ -182,6 +182,7 @@ function Shell() {
       <BrowseScreen onOpenDocument={() => undefined} />
     ) : tab === 'tools' ? (
       <ToolsScreen
+          previewPrompt={params.get('prompt') === '1'}
           previewCompress={
             params.get('compress') === 'short'
               ? 'short'

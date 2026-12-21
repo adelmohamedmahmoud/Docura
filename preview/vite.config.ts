@@ -15,8 +15,12 @@ export default defineConfig({
     alias: {
       'react-native': 'react-native-web',
       'react-native-svg': path.resolve(here, 'svg-shim.tsx'),
+      'react-native-mmkv': path.resolve(here, 'mmkv-shim.ts'),
     },
   },
+  // react-native-web reaches into its own deep paths, which its package exports field does not
+  // list; pre-bundling it fails on that, so it is served unbundled instead.
+  optimizeDeps: { exclude: ['react-native-web', 'react-native-mmkv', 'react-native-nitro-modules'] },
   define: {
     __DEV__: 'true',
     global: 'globalThis',

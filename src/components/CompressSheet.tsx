@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Modal, Pressable, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { useI18n, useTheme } from '../design/ThemeProvider';
 import { Text } from './Text';
 import { Icon } from './Icon';
@@ -48,8 +48,7 @@ export function CompressSheet({ fileName, currentBytes, onCancel, onRun, outcome
   const usable = targetBytes > 0 && plan.achievable;
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onCancel}>
-      <Sheet
+    <Sheet
         title={t('compress.title')}
         subtitle={`${fileName} · ${formatBytes(currentBytes, theme.language)}`}
         onCancel={onCancel}
@@ -190,7 +189,6 @@ export function CompressSheet({ fileName, currentBytes, onCancel, onRun, outcome
         </View>
         )}
 
-      </Sheet>
-    </Modal>
+    </Sheet>
   );
 }

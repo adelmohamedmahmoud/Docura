@@ -223,9 +223,11 @@ const TOOL_SPECS: Partial<Record<StringKey, ToolSpec>> = {
 export type ToolsScreenProps = {
   /** Opens the compress sheet on mount; preview harness only. */
   previewCompress?: 'open' | 'met' | 'short' | false;
+  /** Opens the text-to-PDF prompt sheet on mount; preview harness only. */
+  previewPrompt?: boolean;
 };
 
-export function ToolsScreen({ previewCompress = false }: ToolsScreenProps) {
+export function ToolsScreen({ previewCompress = false, previewPrompt = false }: ToolsScreenProps) {
   const theme = useTheme();
   const { t } = useI18n();
   const documents = useLibrary((s) => s.documents);
@@ -245,7 +247,9 @@ export function ToolsScreen({ previewCompress = false }: ToolsScreenProps) {
         ? { status: 'met', path: 'preview', sizeBytes: 6_100_000, quality: 0.62, attempts: [] }
         : null;
   const [outcome, setOutcome] = useState<CompressOutcome | null>(previewOutcome);
-  const [pending, setPending] = useState<{ key: StringKey; spec: ToolSpec } | null>(null);
+  const [pending, setPending] = useState<{ key: StringKey; spec: ToolSpec } | null>(
+    previewPrompt && TOOL_SPECS['tool.textToPdf'] ? { key: 'tool.textToPdf', spec: TOOL_SPECS['tool.textToPdf']! } : null,
+  );
   const [promptValue, setPromptValue] = useState('');
   const [busy, setBusy] = useState(false);
   const [toolResult, setToolResult] = useState<{ kind: 'file' | 'text' | 'images'; title: string; body: string; sharePath?: string } | null>(null);
