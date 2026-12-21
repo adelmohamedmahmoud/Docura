@@ -29,8 +29,10 @@ dump_ui() {
 
 # What the phone is actually showing, so the log says whether DOCURA or the picker is in front.
 foreground() {
-  adb shell dumpsys window windows 2>/dev/null | grep -m1 -o 'mCurrentFocus=Window{[^}]*}' | head -1
+  adb shell dumpsys activity activities 2>/dev/null | grep -m1 'mResumedActivity:' | head -1
 }
+
+in_app() { foreground | grep -q 'com.docura/'; }
 
 alive() { [ -n "$(adb shell pidof "$PKG" | tr -d '\r')" ]; }
 
@@ -192,11 +194,28 @@ else
   if tap_node "docura-test" pick; then
     sleep 20
     echo "foreground after the pick: $(foreground)"
-    if ! foreground | grep -q com.docura; then
-      echo "the picker is still in front; confirming the selection"
+    if ! in_app; then
+      # The picker is opened for several files at once, so the row may only be selected and a
+      # confirmation is what returns it. Try the confirmation, then the keyboard path, then a
+      # long press, and say plainly if the picker still holds the screen.
+      echo "the picker still holds the screen; confirming the selection"
       tap_node "Open|فتح|Select|تحديد|Add|إضافة|Done|تم" pick-confirm || adb shell input keyevent 66
-      sleep 20
-      echo "foreground after the confirmation: $(foreground)"
+      sleep 15
+      if ! in_app; then
+        echo "confirmation did not return; trying the keyboard path"
+        adb shell input keyevent 20 >/dev/null 2>&1 || true
+        sleep 3
+        adb shell input keyevent 66 >/dev/null 2>&1 || true
+        sleep 15
+      fi
+      if ! in_app; then
+        echo "keyboard path did not return; trying a long press"
+        adb shell input swipe 540 1038 540 1038 900 >/dev/null 2>&1 || true
+        sleep 6
+        adb shell input keyevent 66 >/dev/null 2>&1 || true
+        sleep 15
+      fi
+      echo "foreground after the attempts: $(foreground)"
     fi
   else
     echo "note: the test file was not on the picker screen"
@@ -219,11 +238,24 @@ else
     grep -A 30 "FATAL EXCEPTION" "$LOGS/logcat.txt" | head -80 || true
     exit 1
   fi
-  if grep -q "docura-test" "$LOGS/ui-after-import.xml"; then
-    echo "imported: docura-test.pdf is on screen"
+  if ! in_app; then
+    echo "note: the walk never got back to DOCURA, so the import is UNVERIFIED (the picker still held the screen)"
+  elif grep -q "docura-test" "$LOGS/ui-after-import.xml"; then
+    echo "imported: docura-test.pdf is on the home screen"
   else
-    echo "note: docura-test.pdf is not visible on the home screen after the import"
+    echo "note: DOCURA is in front but docura-test.pdf is not on the home screen after the import"
   fi
+fi
+
+# If the picker still holds the screen, come back to the app so the rest of the walk still runs.
+if ! in_app; then
+  for attempt in 1 2 3; do
+    echo "back to DOCURA (attempt $attempt): $(foreground)"
+    adb shell input keyevent 4 >/dev/null 2>&1 || true
+    sleep 6
+    in_app && break
+  done
+  echo "foreground before the folder step: $(foreground)"
 fi
 
 echo "--- folders: create one from the browse tab"
@@ -294,7 +326,10 @@ if ! alive; then echo "::error::DOCURA died on the settings screen"; exit 1; fi
 if grep -q "FATAL EXCEPTION" "$LOGS/logcat.txt"; then echo "::error::FATAL EXCEPTION in logcat during the walk"; grep -A 30 "FATAL EXCEPTION" "$LOGS/logcat.txt" | head -60 || true; exit 1; fi
 
 echo "--- search flow"
-if ! tap_node "Search documents|ابحث في المستندات|Search" search-open; then
+if ! in_app; then
+  echo "note: DOCURA is not in front, so the search step is skipped"
+  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-search-open.xml"
+elif ! tap_node "Search documents|ابحث في المستندات|Search" search-open; then
   echo "note: no search entry point found; skipping the search step"
 else
   sleep 8
