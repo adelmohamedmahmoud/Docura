@@ -15,7 +15,6 @@ import com.google.android.gms.mlkit.documentscan.GmsDocumentScanningResult
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
-import com.google.mlkit.vision.text.arabic.TextRecognizerOptions as ArabicOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.io.File
 
@@ -25,7 +24,7 @@ import java.io.File
  * Capture, edge detection, perspective correction and multi-page are handled by Google's
  * on-device document scanner activity — the same engine Play Store apps use, offline, and
  * it saves shipping an OpenCV binary. OCR runs locally through ML Kit with two
- * recognisers, Latin and Arabic, chosen by the caller per page.
+ * Latin recogniser only: ML Kit v2 has no Arabic-script model.
  *
  * Written, never compiled: the development machine has no Android SDK.
  */
@@ -99,13 +98,16 @@ class DocuraScannerModule(private val context: ReactApplicationContext) :
   override fun onNewIntent(intent: Intent) = Unit
 
   /**
-   * Recognises text on one image. `language` is "ar", "en" or "mixed": mixed uses the
-   * Arabic recogniser, which handles embedded Latin words better than the reverse.
+   * Recognises text on one image.
+   *
+   * The recogniser is ML Kit's Latin model. ML Kit v2 has no Arabic-script model, so an
+   * Arabic page comes back with whatever Latin characters it can see, which is close to
+   * nothing. `language` is accepted and returned for the caller, but it does not change
+   * the model: Arabic OCR needs an engine this app does not ship yet, and the UI says so.
    */
   @ReactMethod
   fun recogniseText(imageUri: String, language: String, promise: Promise) {
-    val options = if (language == "en") TextRecognizerOptions.DEFAULT_OPTIONS else ArabicOptions.DEFAULT_OPTIONS
-    val recognizer: TextRecognizer = TextRecognition.getClient(options)
+    val recognizer: TextRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
 
     try {
       val image = InputImage.fromFilePath(context, Uri.parse(imageUri))

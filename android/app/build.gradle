@@ -98,8 +98,11 @@ dependencies {
     // perspective correction and multi-page in one activity.
     implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
     // OCR: Arabic and English text recognition, on device.
-    implementation("com.google.mlkit:text-recognition:16.0.0")
-    implementation("com.google.mlkit:text-recognition-arabic:16.0.0")
+    // ML Kit Text Recognition v2 ships Latin, Chinese, Devanagari, Japanese and Korean
+    // script recognisers. There is no Arabic-script artifact (Google's language page lists
+    // the supported scripts), so Arabic OCR needs a different engine; the app says so
+    // instead of pretending. See docs/NATIVE-STATUS.md.
+    implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("androidx.camera:camera-core:1.3.4")
     implementation("androidx.camera:camera-lifecycle:1.3.4")
     implementation("androidx.camera:camera-view:1.3.4")
