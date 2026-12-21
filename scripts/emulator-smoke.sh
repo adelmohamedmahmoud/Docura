@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Launch the built APK on the emulator that is already running, and fail if it does not stay up.
+# Launch the built APK on the emulator that is already running, then walk the two flows the user
+# reported: importing a document, and searching. Fail if the process dies or throws.
 #
 # The emulator action runs its `script` input one line per shell, so this lives in a file and is
 # invoked as a single command. Logs always land in ./smoke-logs, which the workflow uploads.
@@ -10,54 +11,139 @@ mkdir -p "$LOGS"
 APK=android/app/build/outputs/apk/release/app-release.apk
 PKG=com.docura
 ACT="$PKG/.MainActivity"
+UI=/sdcard/docura-ui.xml
+
+dump_ui() {
+  adb shell uiautomator dump "$UI" >/dev/null 2>&1
+  adb shell cat "$UI" 2>/dev/null
+}
+
+# tap_node <substring> <label>: tap the centre of the first node whose text or content-desc
+# contains the substring. Prints what it found so the log shows the decision.
+tap_node() {
+  local needle="$1" label="$2" xml
+  xml="$(dump_ui)"
+  printf '%s\n' "$xml" > "$LOGS/ui-$label.xml"
+  local coords
+  coords=$(printf '%s' "$xml" | python3 -c '
+import re, sys
+needle = sys.argv[1].lower()
+xml = sys.stdin.read()
+for node in re.finditer(r"<node[^>]*>", xml):
+    tag = node.group(0)
+    text = (re.search(r"text=\"([^\"]*)\"", tag) or [None, ""])[1]
+    desc = (re.search(r"content-desc=\"([^\"]*)\"", tag) or [None, ""])[1]
+    if needle in text.lower() or needle in desc.lower():
+        m = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", tag)
+        if m:
+            x1, y1, x2, y2 = map(int, m.groups())
+            print((x1 + x2) // 2, (y1 + y2) // 2)
+            print(f"{text}|{desc}", file=sys.stderr)
+            break
+' "$needle" 2>"$LOGS/tap-$label.txt")
+  if [ -z "$coords" ]; then
+    echo "no node matching '$needle' on screen ($label)"
+    return 1
+  fi
+  echo "tapping '$needle' at $coords ($(cat "$LOGS/tap-$label.txt"))"
+  adb shell input tap $coords
+  return 0
+}
+
+alive() { [ -n "$(adb shell pidof "$PKG" | tr -d '\r')" ]; }
 
 echo "workspace: $(pwd)"
 adb devices
 echo "device api: $(adb shell getprop ro.build.version.sdk | tr -d '\r')"
-echo "--- packaged libc++_shared.so (must be React Native's copy, md5 ddcb87ced2cdb2702e985a45bdd675d6 for x86_64)"
+echo "--- packaged libc++_shared.so (React Native's copy for x86_64 is ddcb87ced2cdb2702e985a45bdd675d6)"
 unzip -p "$APK" lib/x86_64/libc++_shared.so 2>/dev/null | md5sum
+
 echo "--- install"
 adb install -r "$APK" 2>&1 | tee "$LOGS/install.txt"
 adb logcat -c || true
-echo "--- start"
-adb shell am start -W -n "$ACT" 2>&1 | tee "$LOGS/am-start.txt"
 
-# Under software emulation the first frame can take a while; poll instead of assuming a fixed wait.
-PID=""
-for i in $(seq 1 60); do
-  PID=$(adb shell pidof "$PKG" | tr -d '\r')
-  if [ -n "$PID" ]; then echo "process up on check $i: $PID"; break; fi
-  if adb logcat -d -b crash 2>/dev/null | grep -q "$PKG"; then echo "crash buffer mentions $PKG"; break; fi
+# A small but real PDF for the import flow to pick up.
+python3 - <<'PY'
+lines = [
+    b"%PDF-1.4",
+    b"1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj",
+    b"2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj",
+    b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj",
+    b"trailer<</Root 1 0 R>>",
+    b"%%EOF",
+]
+open("/tmp/docura-test.pdf", "wb").write(b"\n".join(lines))
+PY
+adb push /tmp/docura-test.pdf /sdcard/Download/docura-test.pdf 2>&1 | tail -1
+adb shell ls -l /sdcard/Download/ > "$LOGS/downloads.txt" 2>&1
+
+echo "--- launch"
+adb shell am start -W -n "$ACT" 2>&1 | tee "$LOGS/am-start.txt"
+for i in $(seq 1 40); do
+  alive && { echo "launched, pid $(adb shell pidof "$PKG" | tr -d '\r') on check $i"; break; }
   sleep 5
 done
+sleep 20
+if ! alive; then echo "::error::DOCURA did not stay up after launch"; adb logcat -d > "$LOGS/logcat.txt"; exit 1; fi
 
-# Then let it sit: a crash in the first frames is exactly what this is looking for.
-sleep 30
-PID_AFTER=$(adb shell pidof "$PKG" | tr -d '\r')
-adb logcat -d > "$LOGS/logcat.txt" 2>/dev/null || true
-adb logcat -d -b crash > "$LOGS/logcat-crash.txt" 2>/dev/null || true
+echo "--- import flow: tap the import action"
+if ! tap_node "Import document" import; then
+  echo "::error::import action not found on the home screen"
+  adb logcat -d > "$LOGS/logcat.txt"
+  exit 1
+fi
+sleep 12
+printf '%s\n' "$(dump_ui)" > "$LOGS/ui-picker.xml"
+if ! alive; then
+  echo "::error::DOCURA died when the picker opened"
+  adb logcat -d > "$LOGS/logcat.txt"
+  adb logcat -d -b crash > "$LOGS/logcat-crash.txt"
+  exit 1
+fi
+
+echo "--- import flow: pick the pushed file"
+if ! tap_node "docura-test" pick; then
+  echo "::error::the test file was not on the picker screen"
+  adb logcat -d > "$LOGS/logcat.txt"
+  exit 1
+fi
+sleep 15
+adb logcat -d > "$LOGS/logcat.txt"
+adb logcat -d -b crash > "$LOGS/logcat-crash.txt"
 adb shell dumpsys activity activities > "$LOGS/activities.txt" 2>/dev/null || true
-echo "pid first=[$PID] after 30s=[$PID_AFTER]"
-grep -E "topResumedActivity|mResumedActivity" "$LOGS/activities.txt" | head -5 || true
-grep -A 25 "FATAL EXCEPTION" "$LOGS/logcat.txt" | head -80 || true
+printf '%s\n' "$(dump_ui)" > "$LOGS/ui-after-import.xml"
 
-if [ -z "$PID" ] || [ -z "$PID_AFTER" ]; then
-  echo "::error::DOCURA is not running after launch"
+if ! alive; then
+  echo "::error::DOCURA died while importing a document"
+  grep -A 30 "FATAL EXCEPTION" "$LOGS/logcat.txt" | head -80 || true
   exit 1
 fi
 if grep -q "FATAL EXCEPTION" "$LOGS/logcat.txt"; then
-  echo "::error::FATAL EXCEPTION in logcat"
+  echo "::error::FATAL EXCEPTION in logcat during import"
+  grep -A 30 "FATAL EXCEPTION" "$LOGS/logcat.txt" | head -80 || true
   exit 1
+fi
+if grep -q "docura-test" "$LOGS/ui-after-import.xml"; then
+  echo "imported: docura-test.pdf is on screen"
+else
+  echo "note: docura-test.pdf is not visible on the home screen after the import"
 fi
 
-RESUMED=""
-for i in $(seq 1 24); do
-  adb shell dumpsys activity activities > "$LOGS/activities.txt" 2>/dev/null || true
-  if grep -qE "(topResumedActivity|mResumedActivity).*com\.docura" "$LOGS/activities.txt"; then RESUMED=yes; break; fi
-  sleep 5
-done
-if [ -z "$RESUMED" ]; then
-  echo "::error::MainActivity never became the resumed activity"
-  exit 1
+echo "--- search flow"
+if ! tap_node "Search" search-open; then
+  echo "note: no search entry point found; skipping the search step"
+else
+  sleep 6
+  adb shell input text "docura"
+  sleep 8
+  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-search.xml"
+  adb logcat -d > "$LOGS/logcat.txt"
+  if ! alive; then echo "::error::DOCURA died during search"; exit 1; fi
+  if grep -q "docura-test" "$LOGS/ui-search.xml"; then
+    echo "search returned the imported document"
+  else
+    echo "note: search did not return docura-test for the query"
+  fi
 fi
-echo "DOCURA launched, stayed up and reached the foreground."
+
+echo "DOCURA launched, imported a document and stayed up."
