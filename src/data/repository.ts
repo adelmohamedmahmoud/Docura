@@ -15,6 +15,7 @@ export type DocumentRepository = {
   setFavorite(id: string, favorite: boolean): Promise<void>;
   setLastPage(id: string, page: number): Promise<void>;
   upsertFolder(folder: FolderItem): Promise<void>;
+  deleteFolder(id: string): Promise<void>;
 };
 
 export class MemoryRepository implements DocumentRepository {
@@ -49,6 +50,10 @@ export class MemoryRepository implements DocumentRepository {
 
   async upsertFolder(folder: FolderItem): Promise<void> {
     this.folders = [...this.folders.filter((item) => item.id !== folder.id), folder];
+  }
+
+  async deleteFolder(id: string): Promise<void> {
+    this.folders = this.folders.filter((item) => item.id !== id);
   }
 }
 

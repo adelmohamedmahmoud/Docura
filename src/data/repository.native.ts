@@ -31,7 +31,9 @@ CREATE TABLE IF NOT EXISTS folders (
   id TEXT PRIMARY KEY NOT NULL,
   name TEXT NOT NULL,
   parent_id TEXT,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  color TEXT,
+  deleted_at TEXT
 );
 `;
 
@@ -62,6 +64,8 @@ export class SqliteRepository implements DocumentRepository {
     this.ready = this.db
       .execute(SCHEMA)
       .then(() => this.db.execute('ALTER TABLE documents ADD COLUMN deleted_at TEXT'))
+      .then(() => this.db.execute('ALTER TABLE folders ADD COLUMN color TEXT'))
+      .then(() => this.db.execute('ALTER TABLE folders ADD COLUMN deleted_at TEXT'))
       .then(() => undefined)
       .catch(() => undefined);
   }
@@ -85,11 +89,22 @@ export class SqliteRepository implements DocumentRepository {
         uri: row.uri,
         deletedAt: row.deleted_at ?? null,
       })),
-      folders: (folders.rows as Array<{ id: string; name: string; parent_id: string | null; created_at: string }>).map((row) => ({
+      folders: (
+        folders.rows as Array<{
+          id: string;
+          name: string;
+          parent_id: string | null;
+          created_at: string;
+          color: string | null;
+          deleted_at: string | null;
+        }>
+      ).map((row) => ({
         id: row.id,
         name: row.name,
         parentId: row.parent_id,
         createdAt: row.created_at,
+        color: row.color ?? null,
+        deletedAt: row.deleted_at ?? null,
       })),
     };
   }
@@ -126,12 +141,18 @@ export class SqliteRepository implements DocumentRepository {
     await this.db.execute('UPDATE documents SET last_page = ? WHERE id = ?', [page, id]);
   }
 
+  async deleteFolder(id: string): Promise<void> {
+    await this.ready;
+    await this.db.execute('DELETE FROM folders WHERE id = ?', [id]);
+  }
+
   async upsertFolder(folder: FolderItem): Promise<void> {
     await this.ready;
     await this.db.execute(
-      `INSERT INTO folders (id, name, parent_id, created_at) VALUES (?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET name = excluded.name, parent_id = excluded.parent_id`,
-      [folder.id, folder.name, folder.parentId, folder.createdAt],
+      `INSERT INTO folders (id, name, parent_id, created_at, color, deleted_at) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET name = excluded.name, parent_id = excluded.parent_id,
+         color = excluded.color, deleted_at = excluded.deleted_at`,
+      [folder.id, folder.name, folder.parentId, folder.createdAt, folder.color ?? null, folder.deletedAt ?? null],
     );
   }
 }

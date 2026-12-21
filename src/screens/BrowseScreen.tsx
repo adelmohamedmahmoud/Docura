@@ -14,6 +14,8 @@ import { Sheet } from '../components/Sheet';
 import { documentCountLabel } from '../i18n/plural';
 import { useLibrary } from '../state/libraryStore';
 import { activeDocuments } from '../services/trash';
+import { FolderActionsSheet } from '../components/FolderActionsSheet';
+import type { FolderItem } from '../data/types';
 import { useSettings } from '../state/settingsStore';
 import type { SortKey, DocumentItem } from '../data/types';
 import { createFolderEverywhere } from '../services/libraryService';
@@ -37,7 +39,9 @@ export function BrowseScreen({ onOpenDocument, onFileActions }: BrowseScreenProp
 
   const allDocuments = useLibrary((s) => s.documents);
   const documents = activeDocuments(allDocuments);
-  const folders = useLibrary((s) => s.folders);
+  const allFolders = useLibrary((s) => s.folders);
+  // A deleted folder waits in the trash; it must not sit in the strip.
+  const folders = allFolders.filter((folder) => !folder.deletedAt);
   const search = useLibrary((s) => s.search);
   const setSearch = useLibrary((s) => s.setSearch);
   const sortKey = useLibrary((s) => s.sortKey);
@@ -53,6 +57,7 @@ export function BrowseScreen({ onOpenDocument, onFileActions }: BrowseScreenProp
   const [activeFolder, setActiveFolder] = React.useState<string | null>(null);
   const [creatingFolder, setCreatingFolder] = React.useState(false);
   const [folderName, setFolderName] = React.useState('');
+  const [folderMenu, setFolderMenu] = React.useState<FolderItem | null>(null);
   const visible = useLibrary((s) => s.visibleDocuments)(activeFolder);
 
   const columns = width >= 380 ? 3 : 2;
@@ -115,7 +120,9 @@ export function BrowseScreen({ onOpenDocument, onFileActions }: BrowseScreenProp
               label={folder.name}
               icon="folder"
               active={activeFolder === folder.id}
+              tint={folder.color ?? null}
               onPress={() => setActiveFolder(folder.id)}
+              onLongPress={() => setFolderMenu(folder)}
             />
           ))}
           <FolderChip label={t('browse.newFolder')} icon="folderPlus" dashed onPress={() => { setFolderName(''); setCreatingFolder(true); }} />
@@ -241,6 +248,8 @@ export function BrowseScreen({ onOpenDocument, onFileActions }: BrowseScreenProp
         </View>
       ) : null}
 
+      <FolderActionsSheet folder={folderMenu} onClose={() => setFolderMenu(null)} />
+
       {creatingFolder ? (
         <Sheet
           title={t('folder.new.title')}
@@ -292,7 +301,23 @@ export function BrowseScreen({ onOpenDocument, onFileActions }: BrowseScreenProp
   );
 }
 
-function FolderChip({ label, icon, active, dashed, onPress }: { label: string; icon: 'folder' | 'folderPlus'; active?: boolean; dashed?: boolean; onPress?: () => void }) {
+function FolderChip({
+  label,
+  icon,
+  active,
+  dashed,
+  tint,
+  onPress,
+  onLongPress,
+}: {
+  label: string;
+  icon: 'folder' | 'folderPlus';
+  active?: boolean;
+  dashed?: boolean;
+  tint?: string | null;
+  onPress?: () => void;
+  onLongPress?: () => void;
+}) {
   const theme = useTheme();
   const body = (
     <View
@@ -308,7 +333,13 @@ function FolderChip({ label, icon, active, dashed, onPress }: { label: string; i
         borderStyle: dashed ? 'dashed' : 'solid',
       }}
     >
-      <Icon name={icon} size={14} color={active ? theme.colors.accent : theme.colors.textSecondary} strokeWidth={1.9} />
+      <Icon
+        name={icon}
+        size={14}
+        color={tint ?? (active ? theme.colors.accent : theme.colors.textSecondary)}
+        strokeWidth={1.9}
+        filled={Boolean(tint)}
+      />
       <Text variant="footnote" color={active ? 'accent' : 'primary'} style={{ marginStart: theme.spacing.sm, fontWeight: '500' }}>
         {label}
       </Text>
@@ -316,7 +347,13 @@ function FolderChip({ label, icon, active, dashed, onPress }: { label: string; i
   );
   if (!onPress) return body;
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label}>
+    <Pressable
+      onPress={onPress}
+      onLongPress={onLongPress}
+      delayLongPress={280}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+    >
       {body}
     </Pressable>
   );

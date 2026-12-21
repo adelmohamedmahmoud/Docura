@@ -1,5 +1,5 @@
-import React from 'react';
-import { Pressable, View } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { Animated, Pressable, View } from 'react-native';
 import { useI18n, useTheme } from '../design/ThemeProvider';
 import { useInsets } from '../design/insets';
 import { TAB_BAR_GAP, TAB_BAR_HEIGHT } from '../design/tabBar';
@@ -15,6 +15,49 @@ export const TABS: TabDefinition[] = [
   { key: 'favorites', labelKey: 'tab.favorites', icon: 'heart' },
   { key: 'settings', labelKey: 'tab.settings', icon: 'gear' },
 ];
+
+/**
+ * The pill behind the selected destination. It springs into place instead of appearing, which is
+ * the one bit of motion in the tab bar: the surface reacts, the layout does not jump.
+ */
+function TabPill() {
+  const theme = useTheme();
+  const barHeight = TAB_BAR_HEIGHT;
+  const enter = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.spring(enter, { toValue: 1, useNativeDriver: true, damping: 16, stiffness: 220, mass: 0.8 }).start();
+  }, [enter]);
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={{
+        position: 'absolute',
+        top: 0,
+        bottom: 0,
+        left: 0,
+        right: 0,
+        opacity: enter,
+        transform: [{ scale: enter.interpolate({ inputRange: [0, 1], outputRange: [0.86, 1] }) }],
+      }}
+    >
+      <Glass
+        cornerRadius={(barHeight - 8) / 2}
+        intensity="chip"
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          top: 0,
+          bottom: 0,
+          left: 0,
+          right: 0,
+          ...(theme.scheme === 'light'
+            ? { shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } }
+            : {}),
+        }}
+      />
+    </Animated.View>
+  );
+}
 
 /**
  * Floating Liquid Glass tab bar.
@@ -83,23 +126,7 @@ export function TabBar({
                 onPress={() => onSelect(tab.key)}
                 style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}
               >
-                {isActive ? (
-                  <Glass
-                    cornerRadius={(barHeight - 8) / 2}
-                    intensity="chip"
-                    pointerEvents="none"
-                    style={{
-                      position: 'absolute',
-                      top: 0,
-                      bottom: 0,
-                      left: 0,
-                      right: 0,
-                      ...(theme.scheme === 'light'
-                        ? { shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } }
-                        : {}),
-                    }}
-                  />
-                ) : null}
+                {isActive ? <TabPill /> : null}
                 <View style={{ alignItems: 'center', justifyContent: 'center' }}>
                   <Icon
                     name={tab.icon}

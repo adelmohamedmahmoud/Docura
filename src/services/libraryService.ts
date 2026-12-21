@@ -67,6 +67,59 @@ export async function createFolderEverywhere(name: string, parentId: string | nu
   return folder;
 }
 
+/** Renames a folder, keeping everything else about it. */
+export async function renameFolderEverywhere(id: string, name: string): Promise<void> {
+  const folder = useLibrary.getState().folders.find((item) => item.id === id);
+  if (!folder) return;
+  await getRepository().upsertFolder({ ...folder, name: name.trim() });
+  const snapshot = await getRepository().load();
+  useLibrary.getState().setFolders(snapshot.folders);
+}
+
+/** Sets a folder's tint from the preset row. */
+export async function setFolderColorEverywhere(id: string, color: string | null): Promise<void> {
+  const folder = useLibrary.getState().folders.find((item) => item.id === id);
+  if (!folder) return;
+  await getRepository().upsertFolder({ ...folder, color });
+  const snapshot = await getRepository().load();
+  useLibrary.getState().setFolders(snapshot.folders);
+}
+
+/**
+ * Deleting a folder takes its documents with it, into the trash, in one step.
+ *
+ * The documents keep their folder id, so restoring the folder restores them with it: a folder
+ * that came back empty would look like the delete had eaten the files.
+ */
+export async function deleteFolderEverywhere(id: string): Promise<void> {
+  const state = useLibrary.getState();
+  const folder = state.folders.find((item) => item.id === id);
+  if (!folder) return;
+  const stamp = new Date().toISOString();
+  const repo = getRepository();
+  await repo.upsertFolder({ ...folder, deletedAt: stamp });
+  for (const doc of state.documents.filter((item) => item.folderId === id && !item.deletedAt)) {
+    await repo.upsertDocument({ ...doc, deletedAt: stamp });
+  }
+  const snapshot = await repo.load();
+  state.setDocuments(snapshot.documents);
+  state.setFolders(snapshot.folders);
+}
+
+export async function restoreFolderEverywhere(id: string): Promise<void> {
+  const state = useLibrary.getState();
+  const folder = state.folders.find((item) => item.id === id);
+  if (!folder) return;
+  const repo = getRepository();
+  await repo.upsertFolder({ ...folder, deletedAt: null });
+  for (const doc of state.documents.filter((item) => item.folderId === id && item.deletedAt)) {
+    await repo.upsertDocument({ ...doc, deletedAt: null });
+  }
+  const snapshot = await repo.load();
+  state.setDocuments(snapshot.documents);
+  state.setFolders(snapshot.folders);
+}
+
 /** Remembers the page a reader stopped on, so the next open lands there. */
 export async function rememberPage(id: string, page: number): Promise<void> {
   await getRepository().setLastPage(id, page);

@@ -68,7 +68,7 @@ export function FileTile({
             {nameWithoutExtension(doc.name)}
           </Text>
           <Text variant="caption2" color="tertiary" numberOfLines={1} style={{ marginTop: 1 }}>
-            {formatBytes(doc.sizeBytes, theme.language)}
+            {doc.sizeBytes > 0 ? formatBytes(doc.sizeBytes, theme.language) : formatRelativeDate(doc.modifiedAt, theme.language)}
           </Text>
         </View>
       )}
@@ -92,7 +92,12 @@ export function FileRow({
   showChevron?: boolean;
 }) {
   const theme = useTheme();
-  const meta = `${formatBytes(doc.sizeBytes, theme.language)} · ${formatRelativeDate(doc.modifiedAt, theme.language)}`;
+  // A scanned page has no size until the file is measured; showing "0 bytes" reads as a bug, so
+  // the row falls back to the date alone.
+  const meta =
+    doc.sizeBytes > 0
+      ? `${formatBytes(doc.sizeBytes, theme.language)} · ${formatRelativeDate(doc.modifiedAt, theme.language)}`
+      : formatRelativeDate(doc.modifiedAt, theme.language);
 
   return (
     <Pressable

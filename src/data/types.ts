@@ -34,6 +34,10 @@ export type FolderItem = {
   name: string;
   parentId: string | null;
   createdAt: string;
+  /** One of the preset tints, or null for the default folder colour. */
+  color?: string | null;
+  /** When the folder was deleted, or null while it is in the library. */
+  deletedAt?: string | null;
 };
 
 export type LibrarySnapshot = {

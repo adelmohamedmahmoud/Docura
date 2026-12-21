@@ -50,14 +50,15 @@ export async function restoreDocument(doc: DocumentItem): Promise<FileActionResu
 /** Empties the trash for good: the index rows go, the files on the device stay. */
 export async function emptyTrash(): Promise<FileActionResult> {
   try {
-    const ids = useLibrary
-      .getState()
-      .documents.filter((item) => item.deletedAt)
-      .map((item) => item.id);
-    if (ids.length === 0) return { ok: true, message: '0' };
-    await getRepository().deleteDocuments(ids);
+    const state = useLibrary.getState();
+    const ids = state.documents.filter((item) => item.deletedAt).map((item) => item.id);
+    const folderIds = state.folders.filter((item) => item.deletedAt).map((item) => item.id);
+    if (ids.length === 0 && folderIds.length === 0) return { ok: true, message: '0' };
+    const repo = getRepository();
+    if (ids.length > 0) await repo.deleteDocuments(ids);
+    for (const id of folderIds) await repo.deleteFolder(id);
     await loadLibrary();
-    return { ok: true, message: String(ids.length) };
+    return { ok: true, message: String(ids.length + folderIds.length) };
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : String(error) };
   }

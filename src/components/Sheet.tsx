@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
+import { Animated, Easing, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { useI18n, useTheme } from '../design/ThemeProvider';
 import { useInsets } from '../design/insets';
 import { Text } from './Text';
@@ -59,6 +59,23 @@ export function Sheet({ title, subtitle, children, onCancel, actions, cancelLabe
   const windowShrank = containerHeight > 0 && containerHeight < windowHeight - 24;
   const lift = keyboardHeight > 0 && !windowShrank ? keyboardHeight : 0;
 
+  // The panel springs up as it arrives: a sheet that appears already still reads as a page
+  // change, while one that settles reads as a surface the user just pulled up.
+  const enter = React.useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.spring(enter, {
+      toValue: 1,
+      useNativeDriver: true,
+      damping: 18,
+      stiffness: 180,
+      mass: 0.9,
+    }).start();
+  }, [enter]);
+  const panelMotion = {
+    transform: [{ translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [28, 0] }) }],
+    opacity: enter.interpolate({ inputRange: [0, 1], outputRange: [0, 1] }),
+  };
+
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onCancel} statusBarTranslucent>
       {/*
@@ -82,8 +99,8 @@ export function Sheet({ title, subtitle, children, onCancel, actions, cancelLabe
             backgroundColor: 'rgba(0,0,0,0.32)',
           }}
         >
-          <View
-            style={{
+          <Animated.View
+            style={[{
               margin: theme.spacing.lg,
               marginTop: 0,
               flexShrink: 1,
@@ -93,7 +110,7 @@ export function Sheet({ title, subtitle, children, onCancel, actions, cancelLabe
               borderWidth: 1,
               borderColor: theme.colors.separator,
               overflow: 'hidden',
-            }}
+            }, panelMotion]}
           >
             <ScrollView
               contentContainerStyle={{ padding: theme.spacing.xxl }}
@@ -130,7 +147,7 @@ export function Sheet({ title, subtitle, children, onCancel, actions, cancelLabe
                 {actions}
               </View>
             </ScrollView>
-          </View>
+          </Animated.View>
         </View>
       </KeyboardAvoidingView>
     </Modal>

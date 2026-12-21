@@ -51,18 +51,34 @@ export function Glass({ children, style, cornerRadius = 0, intensity = 'panel', 
         />
       ) : null}
       {specular && glass.specularOpacity > 0 ? (
-        <View
-          pointerEvents="none"
-          style={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            right: 0,
-            height: StyleSheet.hairlineWidth * 2,
-            backgroundColor: theme.colors.glassSpecular,
-            opacity: glass.specularOpacity,
-          }}
-        />
+        <>
+          {/* The lit edge on top and the refracted one underneath: a single highlight reads as a
+              flat card, two read as a piece of glass with thickness. */}
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              height: StyleSheet.hairlineWidth * 2,
+              backgroundColor: theme.colors.glassSpecular,
+              opacity: glass.specularOpacity,
+            }}
+          />
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              bottom: 0,
+              left: cornerRadius > 0 ? cornerRadius * 0.4 : 0,
+              right: cornerRadius > 0 ? cornerRadius * 0.4 : 0,
+              height: StyleSheet.hairlineWidth * 2,
+              backgroundColor: theme.colors.glassSpecular,
+              opacity: glass.specularOpacity * 0.45,
+            }}
+          />
+        </>
       ) : null}
       {children}
     </View>

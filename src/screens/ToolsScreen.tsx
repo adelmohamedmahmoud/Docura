@@ -9,6 +9,7 @@ import { GroupLabel } from '../components/SectionHeader';
 import { isNativeAvailable, type NativeCapability } from '../services/nativeBridge';
 import { useLibrary } from '../state/libraryStore';
 import { activeDocuments } from '../services/trash';
+import { scanAndImport } from '../services/scanImport';
 import { CompressSheet } from '../components/CompressSheet';
 import { compressToTarget, type CompressOutcome } from '../services/compressRunner';
 import {
@@ -427,6 +428,11 @@ export function ToolsScreen({ previewCompress = false, previewPrompt = false }: 
 
       <GroupLabel>{t('tools.scan.title')}</GroupLabel>
       <View style={{ paddingHorizontal: theme.spacing.xxl }}>
+        <Pressable
+          onPress={() => void scanAndImport()}
+          accessibilityRole="button"
+          accessibilityLabel={t('tools.scan.title')}
+        >
         <Glass cornerRadius={theme.radius.card} intensity="panel" style={{ padding: theme.spacing.xxl }}>
           <View style={{ flexDirection: theme.row, alignItems: 'center' }}>
             <View
@@ -453,6 +459,7 @@ export function ToolsScreen({ previewCompress = false, previewPrompt = false }: 
             <StatusPill ready={scannerReady} readyLabel={t('tools.status.ready')} pendingLabel={t('tools.status.native')} />
           </View>
         </Glass>
+        </Pressable>
       </View>
       {compressOpen && compressible ? (
         <CompressSheet

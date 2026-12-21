@@ -9,6 +9,7 @@ import { EmptyState } from '../components/EmptyState';
 import { Sheet } from '../components/Sheet';
 import { useLibrary } from '../state/libraryStore';
 import { restoreDocument, emptyTrash } from '../services/fileActions';
+import { restoreFolderEverywhere } from '../services/libraryService';
 import { countLabel } from '../i18n/plural';
 import type { DocumentItem } from '../data/types';
 
@@ -25,9 +26,14 @@ export function TrashScreen({ onClose }: { onClose: () => void }) {
   const { t, n, language } = useI18n();
   const insets = useInsets();
   const documents = useLibrary((s) => s.documents);
+  const folders = useLibrary((s) => s.folders);
   const trashed = documents
     .filter((doc) => Boolean(doc.deletedAt))
     .sort((a, b) => String(b.deletedAt).localeCompare(String(a.deletedAt)));
+  const trashedFolders = folders
+    .filter((folder) => Boolean(folder.deletedAt))
+    .sort((a, b) => String(b.deletedAt).localeCompare(String(a.deletedAt)));
+  const empty = trashed.length === 0 && trashedFolders.length === 0;
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -47,7 +53,7 @@ export function TrashScreen({ onClose }: { onClose: () => void }) {
         <Text variant="title2" style={{ flex: 1, marginStart: theme.spacing.sm }}>
           {t('trash.title')}
         </Text>
-        {trashed.length > 0 ? (
+        {!empty ? (
           <Pressable onPress={() => setConfirming(true)} accessibilityLabel={t('trash.empty')} style={{ padding: theme.spacing.sm }}>
             <Text variant="callout" style={{ color: theme.colors.error }}>
               {t('trash.empty')}
@@ -56,13 +62,45 @@ export function TrashScreen({ onClose }: { onClose: () => void }) {
         ) : null}
       </View>
 
-      {trashed.length === 0 ? (
+      {empty ? (
         <EmptyState icon="trash" title={t('trash.emptyTitle')} body={t('trash.emptyBody')} />
       ) : (
         <ScrollView contentContainerStyle={{ paddingTop: theme.spacing.lg, paddingBottom: insets.bottom + 40 }}>
           <Text variant="footnote" color="secondary" style={{ paddingHorizontal: theme.spacing.xxl, marginBottom: theme.spacing.sm }}>
-            {countLabel(language, trashed.length, n)}
+            {countLabel(language, trashed.length + trashedFolders.length, n)}
           </Text>
+          {trashedFolders.map((folder) => (
+            <View
+              key={folder.id}
+              style={{
+                flexDirection: theme.row,
+                alignItems: 'center',
+                marginHorizontal: theme.spacing.xxl,
+                marginBottom: theme.spacing.sm,
+                padding: theme.spacing.lg,
+                borderRadius: theme.radius.card,
+                backgroundColor: theme.colors.surfacePrimary,
+                borderWidth: 1,
+                borderColor: theme.colors.separator,
+              }}
+            >
+              <Icon name="folder" size={18} color={folder.color ?? theme.colors.textSecondary} strokeWidth={2} filled />
+              <Text variant="callout" numberOfLines={1} style={{ flex: 1, marginStart: theme.spacing.md }}>
+                {folder.name}
+              </Text>
+              <Pressable
+                onPress={async () => {
+                  await restoreFolderEverywhere(folder.id);
+                }}
+                accessibilityLabel={`${t('trash.restore')} ${folder.name}`}
+                style={{ paddingHorizontal: theme.spacing.md }}
+              >
+                <Text variant="callout" style={{ color: theme.colors.accent }}>
+                  {t('trash.restore')}
+                </Text>
+              </Pressable>
+            </View>
+          ))}
           <View
             style={{
               marginHorizontal: theme.spacing.xxl,

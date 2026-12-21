@@ -20,6 +20,7 @@ import { formatBytes, formatRelativeDate, kindLabel, nameWithoutExtension } from
 import { profile } from '../services/profile';
 import { importPickedFiles } from '../services/libraryService';
 import { activeDocuments } from '../services/trash';
+import { scanAndImport } from '../services/scanImport';
 import { pickDocuments } from '../services/filePicker';
 import type { TabKey } from '../navigation/types';
 import type { DocumentItem } from '../data/types';
@@ -94,7 +95,17 @@ export function HomeScreen({ onOpenSearch, onOpenDocument, onNavigate, onFileAct
     { icon: 'plus' as const, label: t('home.import'), tint: theme.colors.accent, onPress: handleImport },
     { icon: 'file' as const, label: t('action.openPdf'), tint: kindColor('pdf'), onPress: () => onNavigate('browse') },
     { icon: 'merge' as const, label: t('action.convert'), tint: theme.colors.accent, onPress: () => onNavigate('tools') },
-    { icon: 'scan' as const, label: t('action.scan'), tint: theme.colors.info, onPress: () => onNavigate('tools') },
+    {
+      icon: 'scan' as const,
+      label: t('action.scan'),
+      tint: theme.colors.info,
+      onPress: () => {
+        void scanAndImport().then((result) => {
+          // A phone without the scanner says so instead of opening a screen that cannot scan.
+          if (!result.ok && result.reason === 'unavailable') setImportFailure(t('scan.unavailable'));
+        });
+      },
+    },
     { icon: 'compress' as const, label: t('action.compress'), tint: theme.colors.success, onPress: () => onNavigate('tools') },
     { icon: 'pen' as const, label: t('action.create'), tint: theme.colors.warning, onPress: () => onNavigate('tools') },
     { icon: 'text' as const, label: t('action.extract'), tint: theme.colors.textSecondary, onPress: () => onNavigate('tools') },
