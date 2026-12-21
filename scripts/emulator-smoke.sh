@@ -39,9 +39,11 @@ alive() { [ -n "$(adb shell pidof "$PKG" | tr -d '\r')" ]; }
 # tap_node <needle|other> <label>: tap the best-matching node, retrying while the screen is
 # still settling and dismissing the "System UI isn't responding" dialog that a slow emulator
 # throws over the app. Prints what it found so the log shows the decision.
+TAP_ATTEMPTS=3
+
 tap_node() {
   local needle="$1" label="$2" xml coords attempt wc
-  for attempt in 1 2 3; do
+  for attempt in $(seq 1 "${TAP_ATTEMPTS:-3}"); do
     xml="$(dump_ui)"
     printf '%s\n' "$xml" > "$LOGS/ui-$label.xml"
     if printf '%s' "$xml" | grep -q "isn't responding"; then
@@ -68,12 +70,14 @@ tap_node() {
 # then tap it. Three blind swipes overshot the card and landed on the group past it.
 tap_scrolling() {
   local needle="$1" label="$2" i
-  for i in 1 2 3 4 5 6; do
-    if tap_node "$needle" "$label-$i"; then return 0; fi
+  TAP_ATTEMPTS=1
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    if tap_node "$needle" "$label-$i"; then TAP_ATTEMPTS=3; return 0; fi
     echo "not visible yet; scrolling ($label, page $i)"
-    adb shell input swipe 540 1400 540 800 250 >/dev/null 2>&1 || true
+    adb shell input swipe 540 1600 540 400 250 >/dev/null 2>&1 || true
     sleep 4
   done
+  TAP_ATTEMPTS=3
   echo "never found '$needle' while scrolling ($label)"
   return 1
 }
