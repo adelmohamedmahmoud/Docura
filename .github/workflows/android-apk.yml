@@ -120,6 +120,16 @@ jobs:
           fi
           exit "$status"
 
+      # Nobody should have to read a log by hand: the full Gradle output comes back as an artifact.
+      - name: Upload the Gradle log when the build fails
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: gradle-log
+          path: ${{ runner.temp }}/gradle.log
+          if-no-files-found: ignore
+          retention-days: 7
+
       # The release variant writes app-release.apk; a debug build writes app-debug.apk under
       # outputs/apk/debug. Both are searched so the manual build_type input cannot break this.
       - name: Collect the APK
