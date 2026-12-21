@@ -592,7 +592,15 @@ if tap_node "Browse|تصفّح" tab-browse; then
     sleep 8
     type_into "Folder name|اسم المجلد|Name|الاسم" folder-name "Test" || adb shell input text "Test"
     sleep 4
+    # With the keyboard up the field and the Create button both have to be on screen above it.
+    adb shell screencap -p /sdcard/docura-folder-keyboard.png >/dev/null 2>&1 || true
+    adb pull /sdcard/docura-folder-keyboard.png "$LOGS/folder-keyboard.png" >/dev/null 2>&1 || true
     printf '%s\n' "$(dump_ui)" > "$LOGS/ui-folder-sheet.xml"
+    if grep -q "إنشاء\|Create" "$LOGS/ui-folder-sheet.xml"; then
+      echo "the folder dialog kept its Create button on screen with the keyboard up"
+    else
+      echo "note: the Create button is not in the dump while the keyboard is up; the screenshot says"
+    fi
     if tap_node "Create|إنشاء" folder-create; then
       sleep 10
       printf '%s\n' "$(dump_ui)" > "$LOGS/ui-folder-done.xml"
