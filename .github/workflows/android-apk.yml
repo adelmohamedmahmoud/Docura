@@ -60,7 +60,7 @@ jobs:
       - name: Install the Android SDK packages this project compiles against
         uses: android-actions/setup-android@v3
         with:
-          packages: 'platforms;android-35 build-tools;35.0.0 platform-tools'
+          packages: 'platforms;android-36 build-tools;36.0.0 platform-tools'
 
       # Installs Gradle 9.4.1 and caches the Gradle user home itself, so there is no separate
       # cache step and no gradle wrapper involved.
