@@ -181,6 +181,10 @@ open("/tmp/docura-test.pdf", "wb").write(b"\n".join(lines))
 PY
 adb shell mkdir -p /sdcard/Download >/dev/null 2>&1 || true
 adb push /tmp/docura-test.pdf /sdcard/Download/docura-test.pdf 2>&1 | tail -1
+# Tell the media provider about it, or the picker's Recent list can come up empty for a file
+# that was pushed seconds earlier and the import step has nothing to tap.
+adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/docura-test.pdf >/dev/null 2>&1 || true
+sleep 5
 adb shell ls -l /sdcard/Download/ > "$LOGS/downloads.txt" 2>&1
 
 echo "--- launch"
@@ -202,6 +206,45 @@ if ! alive; then
   adb logcat -d > "$LOGS/logcat.txt"
   exit 1
 fi
+
+# The tool run comes first, while the emulator is least loaded: later in the walk the
+# accessibility service starts failing and a lost dump hides an open sheet.
+echo "--- tools: text to PDF needs no input file, so it proves the wiring"
+if tap_node "Tools|الأدوات" tab-tools; then
+  sleep 10
+  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-tools.xml"
+  # The tool cards sit below the fold, and uiautomator only reports what is on screen, so the
+  # walk scrolls one screen at a time until the card it wants appears.
+  # The conversion list above the cards uses the same words, so match the card's own label.
+  if tap_scrolling "desc:نص إلى PDF|desc:Text to PDF" tool-textpdf; then
+    sleep 20
+    # A screenshot does not need the accessibility service, so it still says what is on screen
+    # when a dump fails: that is the difference between "no sheet" and "no dump".
+    adb shell screencap -p /sdcard/docura-sheet.png >/dev/null 2>&1 || true
+    adb pull /sdcard/docura-sheet.png "$LOGS/tool-sheet.png" >/dev/null 2>&1 || true
+    # The prompt sheet's field takes focus on open; tapping a node here can hit the scrim and
+    # close the sheet, which is what made the earlier walk miss the Run button.
+    adb shell input text "Hi"
+    sleep 4
+    if tap_node "Run|تنفيذ" tool-run; then
+      sleep 25
+      adb shell screencap -p /sdcard/docura-result.png >/dev/null 2>&1 || true
+      adb pull /sdcard/docura-result.png "$LOGS/tool-result.png" >/dev/null 2>&1 || true
+      printf '%s\n' "$(dump_ui)" > "$LOGS/ui-tool-result.xml"
+      if grep -qE "Done|تم|docura-text" "$LOGS/ui-tool-result.xml"; then echo "text to PDF ran and reported a result"; else echo "note: no result sheet appeared for text to PDF"; fi
+      tap_node "Close|إغلاق|إلغاء" tool-close || true
+    else
+      echo "note: the Run button was not found in the tool sheet"
+    fi
+  else
+    echo "note: the Text to PDF card was not found"
+  fi
+else
+  echo "note: the Tools tab was not found"
+fi
+adb logcat -d > "$LOGS/logcat.txt"
+adb logcat -d -b crash > "$LOGS/logcat-crash.txt"
+if ! alive; then echo "::error::DOCURA died in the tools flow"; exit 1; fi
 
 echo "--- import flow: tap the import action"
 if ! tap_node "Import document|استيراد مستند|Import" import; then
@@ -349,37 +392,6 @@ else
 fi
 adb logcat -d > "$LOGS/logcat.txt"
 if ! alive; then echo "::error::DOCURA died in the folder flow"; adb logcat -d -b crash > "$LOGS/logcat-crash.txt"; exit 1; fi
-
-echo "--- tools: text to PDF needs no input file, so it proves the wiring"
-if tap_node "Tools|الأدوات" tab-tools; then
-  sleep 10
-  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-tools.xml"
-  # The tool cards sit below the fold, and uiautomator only reports what is on screen, so the
-  # walk scrolls one screen at a time until the card it wants appears.
-  # The conversion list above the cards uses the same words, so match the card's own label.
-  if tap_scrolling "desc:نص إلى PDF|desc:Text to PDF" tool-textpdf; then
-    sleep 15
-    # The prompt sheet's field takes focus on open; tapping a node here can hit the scrim and
-    # close the sheet, which is what made the earlier walk miss the Run button.
-    adb shell input text "Hi"
-    sleep 4
-    if tap_node "Run|تنفيذ" tool-run; then
-      sleep 25
-      printf '%s\n' "$(dump_ui)" > "$LOGS/ui-tool-result.xml"
-      if grep -qE "Done|تم|docura-text" "$LOGS/ui-tool-result.xml"; then echo "text to PDF ran and reported a result"; else echo "note: no result sheet appeared for text to PDF"; fi
-      tap_node "Close|إغلاق|إلغاء" tool-close || true
-    else
-      echo "note: the Run button was not found in the tool sheet"
-    fi
-  else
-    echo "note: the Text to PDF card was not found"
-  fi
-else
-  echo "note: the Tools tab was not found"
-fi
-adb logcat -d > "$LOGS/logcat.txt"
-adb logcat -d -b crash > "$LOGS/logcat-crash.txt"
-if ! alive; then echo "::error::DOCURA died in the tools flow"; exit 1; fi
 
 # A sheet left open would swallow the tab taps; come back to the app first.
 if ! in_app; then
