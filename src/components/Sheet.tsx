@@ -1,5 +1,5 @@
-import React from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { useI18n, useTheme } from '../design/ThemeProvider';
 import { useInsets } from '../design/insets';
 import { Text } from './Text';
@@ -35,6 +35,29 @@ export function Sheet({ title, subtitle, children, onCancel, actions, cancelLabe
   const theme = useTheme();
   const { t } = useI18n();
   const insets = useInsets();
+  const { height: windowHeight } = useWindowDimensions();
+
+  /**
+   * The sheet lifts itself over the keyboard.
+   *
+   * Android is supposed to resize a modal window for the keyboard, and on this phone it does not:
+   * the folder dialog stayed exactly where it was while the keyboard covered it, which is what he
+   * hit when naming a new folder. So the keyboard is followed here, and the measurement decides
+   * which case we are in: if the window did shrink, the system already moved the content and
+   * lifting again would leave the sheet floating in a gap.
+   */
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const [containerHeight, setContainerHeight] = useState(0);
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', (event) => setKeyboardHeight(event.endCoordinates?.height ?? 0));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardHeight(0));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+  const windowShrank = containerHeight > 0 && containerHeight < windowHeight - 24;
+  const lift = keyboardHeight > 0 && !windowShrank ? keyboardHeight : 0;
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onCancel} statusBarTranslucent>
@@ -50,10 +73,12 @@ export function Sheet({ title, subtitle, children, onCancel, actions, cancelLabe
         enabled={Platform.OS === 'ios'}
       >
         <View
+          onLayout={(event) => setContainerHeight(event.nativeEvent.layout.height)}
           style={{
             flex: 1,
             justifyContent: 'flex-end',
             paddingTop: insets.top + theme.spacing.lg,
+            paddingBottom: lift,
             backgroundColor: 'rgba(0,0,0,0.32)',
           }}
         >

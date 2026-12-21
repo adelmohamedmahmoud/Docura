@@ -999,88 +999,67 @@ export function PdfReaderScreen({
       ) : null}
 
       {noteDraft ? (
-        <View
-          style={{
-            position: 'absolute',
-            left: 0,
-            right: 0,
-            top: 0,
-            bottom: 0,
-            backgroundColor: 'rgba(0,0,0,0.32)',
-            justifyContent: 'flex-end',
-          }}
+        // Through the shared sheet, so the note box lifts over the keyboard exactly like the
+        // folder dialog does. It used to be its own overlay and had the same bug.
+        <Sheet
+          title={t('note.title')}
+          onCancel={() => setNoteDraft(null)}
+          actions={
+            <Pressable
+              onPress={() => {
+                const text = noteDraft.text.trim();
+                if (text) {
+                  addAnnotation(docKey, {
+                    id: `an-${Date.now()}`,
+                    kind: 'note',
+                    page: noteDraft.page,
+                    color: activeColor,
+                    rects: [{ x: Math.min(0.86, noteDraft.at.x), y: Math.min(0.94, noteDraft.at.y), w: 0.1, h: 0.04 }],
+                    text,
+                    size: markSize,
+                    createdAt: new Date().toISOString(),
+                  });
+                }
+                setNoteDraft(null);
+              }}
+              accessibilityLabel={t('common.done')}
+              style={{
+                minHeight: theme.control.md,
+                justifyContent: 'center',
+                paddingVertical: theme.spacing.sm,
+                paddingHorizontal: theme.spacing.xl,
+                borderRadius: theme.radius.pill,
+                backgroundColor: theme.colors.accent,
+              }}
+            >
+              <Text variant="callout" style={{ color: '#FFFFFF', fontWeight: '600' }}>
+                {t('common.done')}
+              </Text>
+            </Pressable>
+          }
         >
-          <View
-            style={{
-              margin: theme.spacing.lg,
-              padding: theme.spacing.xxl,
-              borderRadius: theme.radius.sheet,
-              backgroundColor: theme.colors.surfacePrimary,
-              borderWidth: 1,
-              borderColor: theme.colors.separator,
-            }}
-          >
-            <Text variant="headline">{t('note.title')}</Text>
-            <TextInput
-              value={noteDraft.text}
-              onChangeText={(text) => setNoteDraft((draft) => (draft ? { ...draft, text } : draft))}
-              placeholder={t('note.placeholder')}
-              placeholderTextColor={theme.colors.textTertiary}
-              multiline
-              autoFocus
-              accessibilityLabel={t('note.title')}
-              style={[
-                theme.type.body,
-                {
-                  marginTop: theme.spacing.md,
-                  minHeight: 88,
-                  padding: theme.spacing.lg,
-                  borderRadius: theme.radius.sm,
-                  backgroundColor: theme.colors.fill,
-                  color: theme.colors.textPrimary,
-                  textAlign: theme.textAlign,
-                  writingDirection: theme.textAlign === 'right' ? 'rtl' : 'ltr',
-                },
-              ]}
-            />
-            <View style={{ flexDirection: theme.row, justifyContent: 'flex-end', marginTop: theme.spacing.lg, gap: theme.spacing.md }}>
-              <Pressable onPress={() => setNoteDraft(null)} accessibilityLabel={t('common.cancel')} style={{ paddingVertical: theme.spacing.sm, paddingHorizontal: theme.spacing.lg }}>
-                <Text variant="callout" color="secondary">
-                  {t('common.cancel')}
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => {
-                  const text = noteDraft.text.trim();
-                  if (text) {
-                    addAnnotation(docKey, {
-                      id: `an-${Date.now()}`,
-                      kind: 'note',
-                      page: noteDraft.page,
-                      color: activeColor,
-                      rects: [{ x: Math.min(0.86, noteDraft.at.x), y: Math.min(0.94, noteDraft.at.y), w: 0.1, h: 0.04 }],
-                      text,
-                      size: markSize,
-                      createdAt: new Date().toISOString(),
-                    });
-                  }
-                  setNoteDraft(null);
-                }}
-                accessibilityLabel={t('common.done')}
-                style={{
-                  paddingVertical: theme.spacing.sm,
-                  paddingHorizontal: theme.spacing.xl,
-                  borderRadius: theme.radius.pill,
-                  backgroundColor: theme.colors.accent,
-                }}
-              >
-                <Text variant="callout" style={{ color: '#FFFFFF', fontWeight: '600' }}>
-                  {t('common.done')}
-                </Text>
-              </Pressable>
-            </View>
-          </View>
-        </View>
+          <TextInput
+            value={noteDraft.text}
+            onChangeText={(text) => setNoteDraft((draft) => (draft ? { ...draft, text } : draft))}
+            placeholder={t('note.placeholder')}
+            placeholderTextColor={theme.colors.textTertiary}
+            multiline
+            autoFocus
+            accessibilityLabel={t('note.title')}
+            style={[
+              theme.type.body,
+              {
+                minHeight: 88,
+                padding: theme.spacing.lg,
+                borderRadius: theme.radius.sm,
+                backgroundColor: theme.colors.fill,
+                color: theme.colors.textPrimary,
+                textAlign: theme.textAlign,
+                writingDirection: theme.textAlign === 'right' ? 'rtl' : 'ltr',
+              },
+            ]}
+          />
+        </Sheet>
       ) : null}
 
     </View>
