@@ -64,6 +64,20 @@ tap_node() {
   return 1
 }
 
+# tap_scrolling <needle|other> <label>: scroll a screen at a time until the control is visible,
+# then tap it. Three blind swipes overshot the card and landed on the group past it.
+tap_scrolling() {
+  local needle="$1" label="$2" i
+  for i in 1 2 3 4 5 6; do
+    if tap_node "$needle" "$label-$i"; then return 0; fi
+    echo "not visible yet; scrolling ($label, page $i)"
+    adb shell input swipe 540 1400 540 800 250 >/dev/null 2>&1 || true
+    sleep 4
+  done
+  echo "never found '$needle' while scrolling ($label)"
+  return 1
+}
+
 # type_into <substring> <label> <text>: tap the field first, so the text lands in the input and
 # not on whatever happens to have focus.
 type_into() {
@@ -287,13 +301,9 @@ echo "--- tools: text to PDF needs no input file, so it proves the wiring"
 if tap_node "Tools|الأدوات" tab-tools; then
   sleep 10
   printf '%s\n' "$(dump_ui)" > "$LOGS/ui-tools.xml"
-  # The Create group sits below the fold, so scroll to it before tapping; tapping a node whose
-  # bounds are off-screen lands on whatever happens to be at those coordinates.
-  for swipe in 1 2 3; do
-    adb shell input swipe 540 1400 540 600 300 >/dev/null 2>&1 || true
-    sleep 3
-  done
-  if tap_node "Text to PDF|نص إلى PDF" tool-textpdf; then
+  # The tool cards sit below the fold, and uiautomator only reports what is on screen, so the
+  # walk scrolls one screen at a time until the card it wants appears.
+  if tap_scrolling "Text to PDF|نص إلى PDF" tool-textpdf; then
     sleep 15
     # The prompt sheet's field takes focus on open; tapping a node here can hit the scrim and
     # close the sheet, which is what made the earlier walk miss the Run button.
