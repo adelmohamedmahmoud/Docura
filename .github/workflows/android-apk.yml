@@ -185,7 +185,7 @@ jobs:
   smoke:
     needs: apk
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
 
@@ -225,32 +225,54 @@ jobs:
           gradle --no-daemon --stacktrace assembleRelease -PreactNativeArchitectures=x86_64 2>&1 | tee "$GITHUB_WORKSPACE/smoke-logs/gradle-smoke.log"
           exit "${PIPESTATUS[0]}"
 
+      # This runner is a VM without KVM, so the emulator falls back to software CPU emulation.
+      # Emulator 37 refuses that unless the TCG override is set, and then it is slow: the boot
+      # timeout and the polling below are sized for that, not for a hardware-accelerated run.
       - name: Install and launch DOCURA on an emulator
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: 'yes'
         with:
           api-level: 34
           target: google_apis
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          emulator-boot-timeout: 900
+          emulator-boot-timeout: 1800
           script: |
             set -ux
             LOGS="$GITHUB_WORKSPACE/smoke-logs"
+            mkdir -p "$LOGS"
             APK=android/app/build/outputs/apk/release/app-release.apk
-            adb install -r "$APK"
+            adb install -r "$APK" 2>&1 | tee "$LOGS/install.txt"
             adb logcat -c
-            adb shell am start -W -n com.docura/.MainActivity | tee "$LOGS/am-start.txt"
+            adb shell am start -W -n com.docura/.MainActivity 2>&1 | tee "$LOGS/am-start.txt"
+            PID=""
+            for i in $(seq 1 60); do
+              PID=$(adb shell pidof com.docura | tr -d '\r')
+              if [ -n "$PID" ]; then echo "DOCURA process appeared on check $i: $PID"; break; fi
+              if adb logcat -d -b crash 2>/dev/null | grep -q "com\.docura"; then echo "crash buffer mentions com.docura"; break; fi
+              sleep 5
+            done
+            # Stay up for a while: a crash in the first frames is the failure this catches.
             sleep 30
-            adb logcat -d > "$LOGS/logcat.txt"
-            adb shell dumpsys activity activities > "$LOGS/activities.txt" || true
-            PID=$(adb shell pidof com.docura | tr -d '\r')
-            echo "DOCURA pid after 30s: [$PID]"
+            PID_AFTER=$(adb shell pidof com.docura | tr -d '\r')
+            adb logcat -d > "$LOGS/logcat.txt" 2>/dev/null || true
+            adb logcat -d -b crash > "$LOGS/logcat-crash.txt" 2>/dev/null || true
+            adb shell dumpsys activity activities > "$LOGS/activities.txt" 2>/dev/null || true
+            echo "DOCURA pid first=[$PID] after 30s=[$PID_AFTER]"
             grep -E "topResumedActivity|mResumedActivity" "$LOGS/activities.txt" | head -5 || true
-            if [ -z "$PID" ]; then echo "::error::DOCURA is not running 30s after launch"; exit 1; fi
+            grep -A 20 "FATAL EXCEPTION" "$LOGS/logcat.txt" | head -60 || true
+            if [ -z "$PID" ] || [ -z "$PID_AFTER" ]; then echo "::error::DOCURA is not running after launch"; exit 1; fi
             if grep -q "FATAL EXCEPTION" "$LOGS/logcat.txt"; then echo "::error::FATAL EXCEPTION in logcat"; exit 1; fi
-            if ! grep -qE "(topResumedActivity|mResumedActivity).*com\.docura" "$LOGS/activities.txt"; then echo "::error::MainActivity never became the resumed activity"; exit 1; fi
-            echo "DOCURA launched and stayed up."
+            RESUMED=""
+            for i in $(seq 1 24); do
+              adb shell dumpsys activity activities > "$LOGS/activities.txt" 2>/dev/null || true
+              if grep -qE "(topResumedActivity|mResumedActivity).*com\.docura" "$LOGS/activities.txt"; then RESUMED=yes; break; fi
+              sleep 5
+            done
+            if [ -z "$RESUMED" ]; then echo "::error::MainActivity never became the resumed activity"; exit 1; fi
+            echo "DOCURA launched, stayed up and reached the foreground."
 
       - name: Keep the emulator logcat either way
         if: always()
