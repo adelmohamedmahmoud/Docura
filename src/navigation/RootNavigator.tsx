@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { createNativeStackNavigator, type NativeStackScreenProps } from '@react-navigation/native-stack';
+import { Pressable, View } from 'react-native';
 import { TabBar } from './TabBar';
 import type { TabKey } from './types';
 import { HomeScreen } from '../screens/HomeScreen';
@@ -9,40 +10,63 @@ import { ToolsScreen } from '../screens/ToolsScreen';
 import { FavoritesScreen } from '../screens/FavoritesScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
 import { SearchScreen } from '../screens/SearchScreen';
+import { PdfReaderScreen } from '../screens/PdfReaderScreen';
 import { useLibrary } from '../state/libraryStore';
+import { useI18n, useTheme } from '../design/ThemeProvider';
+import { useInsets } from '../design/insets';
+import { Text } from '../components/Text';
+import { Icon } from '../components/Icon';
+import { openPdf } from '../services/pdfEngine';
+import type { PdfPageSource } from '../services/pdfEngine';
+import { rememberPage } from '../services/libraryService';
 
 export type RootStackParamList = {
   Tabs: undefined;
   Search: undefined;
+  /** The reader. A document id, not a page source: the screen opens the file itself. */
+  Reader: { documentId: string };
 };
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
-function Tabs() {
+type TabsProps = NativeStackScreenProps<RootStackParamList, 'Tabs'>;
+
+function Tabs({ navigation }: TabsProps) {
   const markOpened = useLibrary((s) => s.markOpened);
 
   /**
-   * Opening a document is wired to the reader in phase 4. Until the native PDF
-   * engine is registered, DOCURA records the open (so Recent stays truthful) and
-   * does not pretend to render a page.
+   * Opening a document now opens the reader.
+   *
+   * It used to record the open and nothing else: the reader screen was built, complete with
+   * annotations, download and share, and no route pointed at it. Tapping a document, the first
+   * thing anyone tries in a document app, answered with nothing.
    */
   const openDocument = (id: string) => {
     markOpened(id);
+    navigation.navigate('Reader', { documentId: id });
   };
 
   return (
     <Tab.Navigator
       screenOptions={{ headerShown: false, animation: 'fade' }}
-      tabBar={({ state, navigation }) => (
+      tabBar={({ state, navigation: tabNavigation }) => (
         <TabBar
           active={state.routes[state.index]?.name as TabKey}
-          onSelect={(key) => navigation.navigate(key)}
+          onSelect={(key) => (tabNavigation as { navigate: (name: string) => void }).navigate(key)}
           onSearch={() => navigation.navigate('Search')}
         />
       )}
     >
-      <Tab.Screen name="home">{({ navigation }) => <HomeScreen onOpenSearch={() => navigation.navigate('Search')} onOpenDocument={openDocument} onNavigate={(tab) => navigation.navigate(tab)} />}</Tab.Screen>
+      <Tab.Screen name="home">
+        {({ navigation: tabNavigation }) => (
+          <HomeScreen
+            onOpenSearch={() => navigation.navigate('Search')}
+            onOpenDocument={openDocument}
+            onNavigate={(tab) => tabNavigation.navigate(tab)}
+          />
+        )}
+      </Tab.Screen>
       <Tab.Screen name="browse">{() => <BrowseScreen onOpenDocument={openDocument} />}</Tab.Screen>
       <Tab.Screen name="tools" component={ToolsScreen} />
       <Tab.Screen name="favorites">{() => <FavoritesScreen onOpenDocument={openDocument} />}</Tab.Screen>
@@ -51,13 +75,96 @@ function Tabs() {
   );
 }
 
+/**
+ * Opens the document's file and hands the page source to the reader.
+ *
+ * Every failure is stated on screen with a way back, because a blank reader would look like
+ * the same nothing the reader was mounted to fix.
+ */
+function ReaderRoute({ documentId, onClose }: { documentId: string; onClose: () => void }) {
+  const theme = useTheme();
+  const { t } = useI18n();
+  const insets = useInsets();
+  const document = useLibrary((s) => s.documents.find((item) => item.id === documentId));
+  const [source, setSource] = useState<PdfPageSource | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    if (!document) {
+      setFailure(t('reader.missing'));
+      return () => {
+        live = false;
+      };
+    }
+    openPdf(document.uri, document.name)
+      .then((opened: PdfPageSource | null) => {
+        if (!live) return;
+        if (!opened) setFailure(t('reader.noEngine'));
+        else setSource(opened);
+      })
+      .catch((error: unknown) => {
+        if (!live) return;
+        console.error('[docura] opening the document failed', error);
+        setFailure(error instanceof Error && error.message ? error.message : t('reader.failed'));
+      });
+    return () => {
+      live = false;
+    };
+    // t is stable enough here; the document identity is what the open depends on.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [documentId, document?.uri]);
+
+  if (source) {
+    return (
+      <PdfReaderScreen
+        source={source}
+        initialPage={document?.lastPage ?? 0}
+        onClose={onClose}
+        onPageChange={(page) => {
+          void rememberPage(documentId, page).catch(() => undefined);
+        }}
+      />
+    );
+  }
+
+  return (
+    <View style={{ flex: 1, backgroundColor: theme.colors.background, paddingTop: insets.top + 8 }}>
+      <Pressable
+        onPress={onClose}
+        accessibilityLabel={t('common.close')}
+        style={{ padding: theme.spacing.lg, alignSelf: theme.isRTL ? 'flex-end' : 'flex-start' }}
+      >
+        <Icon name={theme.isRTL ? 'chevronRight' : 'chevronLeft'} size={22} color={theme.colors.accent} strokeWidth={2.2} />
+      </Pressable>
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: theme.spacing.xxl }}>
+        <Text variant="headline" style={{ textAlign: 'center' }}>
+          {failure ?? t('reader.opening')}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 export function RootNavigator() {
-  const markOpened = useLibrary((s) => s.markOpened);
   return (
     <Stack.Navigator screenOptions={{ headerShown: false }}>
       <Stack.Screen name="Tabs" component={Tabs} />
       <Stack.Screen name="Search" options={{ presentation: 'modal' }}>
-        {({ navigation }) => <SearchScreen onClose={() => navigation.goBack()} onOpenDocument={markOpened} />}
+        {({ navigation }) => (
+          <SearchScreen
+            onClose={() => navigation.goBack()}
+            onOpenDocument={(id) => {
+              useLibrary.getState().markOpened(id);
+              navigation.replace('Reader', { documentId: id });
+            }}
+          />
+        )}
+      </Stack.Screen>
+      <Stack.Screen name="Reader" options={{ animation: 'slide_from_right' }}>
+        {({ navigation, route }) => (
+          <ReaderRoute documentId={route.params.documentId} onClose={() => navigation.goBack()} />
+        )}
       </Stack.Screen>
     </Stack.Navigator>
   );

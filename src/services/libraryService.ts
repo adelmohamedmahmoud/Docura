@@ -67,6 +67,14 @@ export async function createFolderEverywhere(name: string, parentId: string | nu
   return folder;
 }
 
+/** Remembers the page a reader stopped on, so the next open lands there. */
+export async function rememberPage(id: string, page: number): Promise<void> {
+  await getRepository().setLastPage(id, page);
+  useLibrary.setState((state) => ({
+    documents: state.documents.map((doc) => (doc.id === id ? { ...doc, lastPage: page } : doc)),
+  }));
+}
+
 export async function setFavoriteEverywhere(id: string, favorite: boolean): Promise<void> {
   await getRepository().setFavorite(id, favorite);
   useLibrary.getState().toggleFavorite(id);

@@ -23,6 +23,12 @@ export type PdfPageSource = {
   identity?: string;
   pageCount: number;
   page(index: number): PdfPageRef | null;
+  /**
+   * Renders a page into a bitmap the reader can draw, when the engine renders lazily.
+   * A page the source has not prepared yet comes back from page() as null, which is why the
+   * reader asks for the pages it is about to show.
+   */
+  prepare?(index: number, targetWidthPx: number): Promise<PdfPageRef | null>;
   /** Text layer for search, when the document has one. Null for scanned pages. */
   textForPage?(index: number): string | null;
 };
@@ -31,3 +37,12 @@ export type PdfEngine = {
   readonly kind: 'native' | 'preview';
   open(uri: string, title: string): Promise<PdfPageSource>;
 };
+
+/**
+ * Web/preview stub for opening a document. The device implementation
+ * (pdfEngine.native.ts) asks the native renderer; here there is nothing to ask, so the
+ * caller is told plainly that no page can be drawn.
+ */
+export async function openPdf(_uri: string, _title: string): Promise<PdfPageSource | null> {
+  return null;
+}

@@ -291,6 +291,29 @@ if ! in_app; then
   echo "foreground before the folder step: $(foreground)"
 fi
 
+echo "--- reader: open the imported document"
+if tap_node "docura-test" open-doc; then
+  sleep 25
+  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-reader.xml"
+  adb shell screencap -p /sdcard/docura-reader.png >/dev/null 2>&1 || true
+  adb pull /sdcard/docura-reader.png "$LOGS/reader.png" >/dev/null 2>&1 || true
+  if grep -q "إغلاق" "$LOGS/ui-reader.xml" && ! grep -q "بفتح المستند" "$LOGS/ui-reader.xml"; then
+    echo "the reader opened the document"
+  else
+    echo "note: the reader did not show the document"
+  fi
+  adb shell input keyevent 4 >/dev/null 2>&1 || true
+  sleep 10
+  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-reader-back.xml"
+  if grep -q "إجراءات سريعة" "$LOGS/ui-reader-back.xml"; then
+    echo "back returned to the home screen"
+  else
+    echo "note: back did not return to the home screen"
+  fi
+else
+  echo "note: the imported document was not on the home screen to open"
+fi
+
 echo "--- folders: create one from the browse tab"
 if tap_node "Browse|تصفّح" tab-browse; then
   sleep 10

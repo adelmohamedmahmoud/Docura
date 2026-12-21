@@ -217,6 +217,41 @@ export function PdfReaderScreen({
     return () => clearTimeout(timer);
   }, [initialPage]);
 
+  /**
+   * Asks the engine for the pages the reader is about to show.
+   *
+   * The native renderer is lazy: page() returns null until prepare() has produced the bitmap.
+   * Without this the reader mounted with the right document and drew empty boxes, which looks
+   * exactly like a document that failed to open.
+   */
+  const [prepared, setPrepared] = useState(0);
+  // A page that failed once is not retried on every render: that would spin.
+  const attemptedPages = useRef(new Set<number>());
+  useEffect(() => {
+    const prepare = source.prepare?.bind(source);
+    if (!prepare) return undefined;
+    let live = true;
+    const wanted = [current, current + 1, current - 1].filter(
+      (index) => index >= 0 && index < source.pageCount && !attemptedPages.current.has(index),
+    );
+    void (async () => {
+      for (const index of wanted) {
+        if (source.page(index)) continue;
+        attemptedPages.current.add(index);
+        try {
+          await prepare(index, pageWidth);
+        } catch (error) {
+          console.error('[docura] rendering page failed', index, error);
+        }
+        if (!live) return;
+        setPrepared((value) => value + 1);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [current, source, pageWidth, prepared]);
+
   const handleScroll = (offsetY: number, viewportHeight: number, contentHeight: number) => {
     const usable = Math.max(1, contentHeight - viewportHeight);
     const ratio = Math.min(1, Math.max(0, offsetY / usable));
