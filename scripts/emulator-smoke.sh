@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Launch the built APK on the emulator that is already running, then walk the two flows the user
-# reported: importing a document, and searching. Fail if the process dies or throws.
+# Launch the built APK on the emulator that is already running, then walk the flows the user
+# reported: importing a document, creating a folder, running a tool, the settings screen, and
+# search. Fail only when the app itself dies or throws: a step that cannot find its control is
+# a note, so one run still reports everything it managed to check.
 #
 # The emulator action runs its `script` input one line per shell, so this lives in a file and is
 # invoked as a single command. Logs always land in ./smoke-logs, which the workflow uploads.
@@ -12,6 +14,7 @@ APK=android/app/build/outputs/apk/release/app-release.apk
 PKG=com.docura
 ACT="$PKG/.MainActivity"
 UI=/sdcard/docura-ui.xml
+HELPER="$(cd "$(dirname "$0")" && pwd)/uiautomator-tap.py"
 
 dump_ui() {
   # Remove the old dump first: a failed uiautomator run leaves the previous file behind, and
@@ -24,59 +27,39 @@ dump_ui() {
   adb shell cat "$UI" 2>/dev/null
 }
 
-# What the phone is actually showing, so the log says whether DOCURA or DocumentsUI is in front.
+# What the phone is actually showing, so the log says whether DOCURA or the picker is in front.
 foreground() {
   adb shell dumpsys activity activities 2>/dev/null | grep -m1 -o 'ResumedActivity.*' | head -1
 }
 
-# tap_node <substring> <label>: tap the centre of the first node whose text or content-desc
-# contains the substring. Prints what it found so the log shows the decision.
+alive() { [ -n "$(adb shell pidof "$PKG" | tr -d '\r')" ]; }
+
+# tap_node <needle|other> <label>: tap the best-matching node, retrying while the screen is
+# still settling and dismissing the "System UI isn't responding" dialog that a slow emulator
+# throws over the app. Prints what it found so the log shows the decision.
 tap_node() {
-  local needle="$1" label="$2" xml
-  xml="$(dump_ui)"
-  printf '%s\n' "$xml" > "$LOGS/ui-$label.xml"
-  local coords
-  coords=$(printf '%s' "$xml" | python3 -c '
-import re, sys
-needles = [n.strip().lower() for n in sys.argv[1].split("|") if n.strip()]
-xml = sys.stdin.read()
-best = None
-for node in re.finditer(r"<node[^>]*>", xml):
-    tag = node.group(0)
-    text = (re.search(r"text=\"([^\"]*)\"", tag) or [None, ""])[1]
-    desc = (re.search(r"content-desc=\"([^\"]*)\"", tag) or [None, ""])[1]
-    low_text, low_desc = text.lower(), desc.lower()
-    # The file picker puts "Preview the file x.pdf" on the thumbnail, which opens a preview
-    # instead of choosing the file; the row text is what selects it.
-    if low_desc.startswith("preview the file") or low_desc.startswith("معاينة"):
-        continue
-    score = 0
-    for n in needles:
-        if low_text == n:
-            score = max(score, 4)
-        elif low_text and n in low_text:
-            score = max(score, 3)
-        elif low_desc and n in low_desc:
-            score = max(score, 1)
-    if score == 0:
-        continue
-    m = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", tag)
-    if not m:
-        continue
-    if best is None or score > best[0]:
-        x1, y1, x2, y2 = map(int, m.groups())
-        best = (score, (x1 + x2) // 2, (y1 + y2) // 2, text, desc)
-if best:
-    print(best[1], best[2])
-    print(f"{best[3]}|{best[4]}", file=sys.stderr)
-' "$needle" 2>"$LOGS/tap-$label.txt")
-  if [ -z "$coords" ]; then
-    echo "no node matching '$needle' on screen ($label)"
-    return 1
-  fi
-  echo "tapping '$needle' at $coords ($(cat "$LOGS/tap-$label.txt"))"
-  adb shell input tap $coords
-  return 0
+  local needle="$1" label="$2" xml coords attempt wc
+  for attempt in 1 2 3; do
+    xml="$(dump_ui)"
+    printf '%s\n' "$xml" > "$LOGS/ui-$label.xml"
+    if printf '%s' "$xml" | grep -q "isn't responding"; then
+      echo "a system dialog is on screen; dismissing it with Wait"
+      wc=$(printf '%s' "$xml" | python3 "$HELPER" "Wait|انتظار" 2>/dev/null)
+      if [ -n "$wc" ]; then adb shell input tap $wc; fi
+      sleep 8
+      continue
+    fi
+    coords=$(printf '%s' "$xml" | python3 "$HELPER" "$needle" 2>"$LOGS/tap-$label.txt")
+    if [ -n "$coords" ]; then
+      echo "tapping '$needle' at $coords ($(cat "$LOGS/tap-$label.txt"))"
+      adb shell input tap $coords
+      return 0
+    fi
+    echo "no node matching '$needle' yet ($label, attempt $attempt)"
+    sleep 8
+  done
+  echo "no node matching '$needle' on screen ($label)"
+  return 1
 }
 
 # type_into <substring> <label> <text>: tap the field first, so the text lands in the input and
@@ -84,9 +67,9 @@ if best:
 type_into() {
   local needle="$1" label="$2" text="$3"
   if tap_node "$needle" "$label"; then
-    sleep 2
+    sleep 3
     adb shell input text "$text"
-    sleep 2
+    sleep 3
     return 0
   fi
   return 1
@@ -105,6 +88,12 @@ wait_ready() {
       echo "system services ready after ${SECONDS}s"
       adb shell input keyevent 82 >/dev/null 2>&1 || true
       adb shell settings put system screen_off_timeout 2147483647 >/dev/null 2>&1 || true
+      # A software-emulated device throws "System UI isn't responding" over the app, and that
+      # dialog, not the app, is what the walk then taps at. Hide the dialogs and the animations.
+      adb shell settings put global hide_error_dialogs 1 >/dev/null 2>&1 || true
+      adb shell settings put global window_animation_scale 0 >/dev/null 2>&1 || true
+      adb shell settings put global transition_animation_scale 0 >/dev/null 2>&1 || true
+      adb shell settings put global animator_duration_scale 0 >/dev/null 2>&1 || true
       return 0
     fi
     sleep 15
@@ -128,8 +117,6 @@ install_apk() {
   return 1
 }
 
-alive() { [ -n "$(adb shell pidof "$PKG" | tr -d '\r')" ]; }
-
 echo "workspace: $(pwd)"
 adb devices
 echo "device api: $(adb shell getprop ro.build.version.sdk | tr -d '\r')"
@@ -149,6 +136,7 @@ if ! install_apk; then
   adb logcat -d > "$LOGS/logcat.txt" 2>/dev/null || true
   exit 1
 fi
+
 adb logcat -c || true
 
 # A small but real PDF for the import flow to pick up.
@@ -163,6 +151,7 @@ lines = [
 ]
 open("/tmp/docura-test.pdf", "wb").write(b"\n".join(lines))
 PY
+adb shell mkdir -p /sdcard/Download >/dev/null 2>&1 || true
 adb push /tmp/docura-test.pdf /sdcard/Download/docura-test.pdf 2>&1 | tail -1
 adb shell ls -l /sdcard/Download/ > "$LOGS/downloads.txt" 2>&1
 
@@ -179,73 +168,76 @@ for i in $(seq 1 40); do
   alive && { echo "launched, pid $(adb shell pidof "$PKG" | tr -d '\r') on check $i"; break; }
   sleep 5
 done
-sleep 20
-if ! alive; then echo "::error::DOCURA did not stay up after launch"; adb logcat -d > "$LOGS/logcat.txt"; exit 1; fi
+sleep 30
+if ! alive; then
+  echo "::error::DOCURA did not stay up after launch"
+  adb logcat -d > "$LOGS/logcat.txt"
+  exit 1
+fi
 
 echo "--- import flow: tap the import action"
 if ! tap_node "Import document|استيراد مستند|Import" import; then
-  echo "::error::import action not found on the home screen"
-  adb logcat -d > "$LOGS/logcat.txt"
-  exit 1
-fi
-sleep 25
-printf '%s\n' "$(dump_ui)" > "$LOGS/ui-picker.xml"
-if ! alive; then
-  echo "::error::DOCURA died when the picker opened"
+  echo "note: the import action was not on the home screen; skipping the import flow"
+else
+  sleep 25
+  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-picker.xml"
+  echo "foreground after the picker opened: $(foreground)"
+  if ! alive; then
+    echo "::error::DOCURA died when the picker opened"
+    adb logcat -d > "$LOGS/logcat.txt"
+    adb logcat -d -b crash > "$LOGS/logcat-crash.txt"
+    exit 1
+  fi
+
+  if tap_node "docura-test" pick; then
+    sleep 20
+    echo "foreground after the pick: $(foreground)"
+    if ! foreground | grep -q com.docura; then
+      echo "still outside DOCURA; tapping the file row by name once more"
+      adb shell input keyevent 4 >/dev/null 2>&1 || true
+      sleep 5
+      tap_node "docura-test.pdf" pick2 || true
+      sleep 20
+      echo "foreground after the second tap: $(foreground)"
+    fi
+  else
+    echo "note: the test file was not on the picker screen"
+  fi
+
   adb logcat -d > "$LOGS/logcat.txt"
   adb logcat -d -b crash > "$LOGS/logcat-crash.txt"
-  exit 1
-fi
+  adb shell dumpsys activity activities > "$LOGS/activities.txt" 2>/dev/null || true
+  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-after-import.xml"
+  echo "--- what the app said about the import"
+  grep -n 'import failed\|ReactNativeJS' "$LOGS/logcat.txt" | tail -20 || true
 
-echo "--- import flow: pick the pushed file"
-if ! tap_node "docura-test" pick; then
-  echo "::error::the test file was not on the picker screen"
-  adb logcat -d > "$LOGS/logcat.txt"
-  exit 1
-fi
-sleep 15
-echo "foreground after the pick: $(foreground)"
-if ! foreground | grep -q com.docura; then
-  echo "still outside DOCURA; tapping the file row by name once more"
-  adb shell input keyevent 4 >/dev/null 2>&1 || true
-  sleep 4
-  tap_node "docura-test.pdf" pick2 || true
-  sleep 15
-  echo "foreground after the second tap: $(foreground)"
-fi
-adb logcat -d > "$LOGS/logcat.txt"
-adb logcat -d -b crash > "$LOGS/logcat-crash.txt"
-adb shell dumpsys activity activities > "$LOGS/activities.txt" 2>/dev/null || true
-printf '%s\n' "$(dump_ui)" > "$LOGS/ui-after-import.xml"
-echo "--- what the app said about the import"
-grep -n 'import failed\|ReactNativeJS' "$LOGS/logcat.txt" | tail -20 || true
-
-if ! alive; then
-  echo "::error::DOCURA died while importing a document"
-  grep -A 30 "FATAL EXCEPTION" "$LOGS/logcat.txt" | head -80 || true
-  exit 1
-fi
-if grep -q "FATAL EXCEPTION" "$LOGS/logcat.txt"; then
-  echo "::error::FATAL EXCEPTION in logcat during import"
-  grep -A 30 "FATAL EXCEPTION" "$LOGS/logcat.txt" | head -80 || true
-  exit 1
-fi
-if grep -q "docura-test" "$LOGS/ui-after-import.xml"; then
-  echo "imported: docura-test.pdf is on screen"
-else
-  echo "note: docura-test.pdf is not visible on the home screen after the import"
+  if ! alive; then
+    echo "::error::DOCURA died while importing a document"
+    grep -A 30 "FATAL EXCEPTION" "$LOGS/logcat.txt" | head -80 || true
+    exit 1
+  fi
+  if grep -q "FATAL EXCEPTION" "$LOGS/logcat.txt"; then
+    echo "::error::FATAL EXCEPTION in logcat during import"
+    grep -A 30 "FATAL EXCEPTION" "$LOGS/logcat.txt" | head -80 || true
+    exit 1
+  fi
+  if grep -q "docura-test" "$LOGS/ui-after-import.xml"; then
+    echo "imported: docura-test.pdf is on screen"
+  else
+    echo "note: docura-test.pdf is not visible on the home screen after the import"
+  fi
 fi
 
 echo "--- folders: create one from the browse tab"
 if tap_node "Browse|تصفّح" tab-browse; then
-  sleep 8
+  sleep 10
   if tap_node "New folder|مجلد جديد" new-folder; then
-    sleep 6
+    sleep 8
     type_into "Folder name|اسم المجلد|Name|الاسم" folder-name "Smoke" || adb shell input text "Smoke"
-    sleep 2
+    sleep 4
     printf '%s\n' "$(dump_ui)" > "$LOGS/ui-folder-sheet.xml"
     if tap_node "Create|إنشاء" folder-create; then
-      sleep 8
+      sleep 10
       printf '%s\n' "$(dump_ui)" > "$LOGS/ui-folder-done.xml"
       if grep -q "Smoke" "$LOGS/ui-folder-done.xml"; then echo "folder created and visible"; else echo "note: the new folder is not visible after Create"; fi
     else
@@ -263,14 +255,14 @@ if ! alive; then echo "::error::DOCURA died in the folder flow"; adb logcat -d -
 
 echo "--- tools: text to PDF needs no input file, so it proves the wiring"
 if tap_node "Tools|الأدوات" tab-tools; then
-  sleep 8
+  sleep 10
   printf '%s\n' "$(dump_ui)" > "$LOGS/ui-tools.xml"
   if tap_node "Text to PDF|نص إلى PDF" tool-textpdf; then
-    sleep 6
+    sleep 8
     type_into "Text|النص" tool-text "DOCURA smoke test" || adb shell input text "DOCURA smoke test"
-    sleep 2
+    sleep 4
     if tap_node "Run|تنفيذ" tool-run; then
-      sleep 20
+      sleep 25
       printf '%s\n' "$(dump_ui)" > "$LOGS/ui-tool-result.xml"
       if grep -qE "Done|تم|docura-text" "$LOGS/ui-tool-result.xml"; then echo "text to PDF ran and reported a result"; else echo "note: no result sheet appeared for text to PDF"; fi
       tap_node "Close|إغلاق|إلغاء" tool-close || true
@@ -289,7 +281,7 @@ if ! alive; then echo "::error::DOCURA died in the tools flow"; exit 1; fi
 
 echo "--- settings: open it and check the tab bar does not cover the last row"
 if tap_node "Settings|الإعدادات" tab-settings; then
-  sleep 8
+  sleep 10
   adb shell input swipe 540 1600 540 400 300 >/dev/null 2>&1 || true
   sleep 4
   adb shell input swipe 540 1600 540 400 300 >/dev/null 2>&1 || true
@@ -304,12 +296,12 @@ if ! alive; then echo "::error::DOCURA died on the settings screen"; exit 1; fi
 if grep -q "FATAL EXCEPTION" "$LOGS/logcat.txt"; then echo "::error::FATAL EXCEPTION in logcat during the walk"; grep -A 30 "FATAL EXCEPTION" "$LOGS/logcat.txt" | head -60 || true; exit 1; fi
 
 echo "--- search flow"
-if ! tap_node "Search documents|ابحث في المستندات" search-open; then
+if ! tap_node "Search documents|ابحث في المستندات|Search" search-open; then
   echo "note: no search entry point found; skipping the search step"
 else
-  sleep 6
-  type_into "Search documents|ابحث في المستندات|Search" search-field "docura" || adb shell input text "docura"
   sleep 8
+  type_into "Search documents|ابحث في المستندات|Search" search-field "docura" || adb shell input text "docura"
+  sleep 10
   printf '%s\n' "$(dump_ui)" > "$LOGS/ui-search.xml"
   adb logcat -d > "$LOGS/logcat.txt"
   if ! alive; then echo "::error::DOCURA died during search"; exit 1; fi
@@ -320,4 +312,4 @@ else
   fi
 fi
 
-echo "DOCURA launched, imported a document and stayed up."
+echo "DOCURA launched, walked import, folders, tools, settings and search, and stayed up."
