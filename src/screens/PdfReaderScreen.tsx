@@ -224,7 +224,14 @@ export function PdfReaderScreen({
   zoomRef.current = zoom;
   // A page is re-rendered at the higher density when the user zooms, so zoom sharpens the page
   // instead of stretching the bitmap that was already there.
+  const firstZoomRun = useRef(true);
   useEffect(() => {
+    // On mount there is nothing to invalidate: doing it here wiped the page that had just been
+    // prepared and left a blank page under the reader's chrome.
+    if (firstZoomRun.current) {
+      firstZoomRun.current = false;
+      return;
+    }
     source.invalidate?.();
     attemptedPages.current.clear();
     setPrepared((value) => value + 1);
@@ -480,6 +487,9 @@ export function PdfReaderScreen({
             // fighting it.
             <View
               key={index}
+              onLayout={(event) => {
+                pageOffsets.current[index] = event.nativeEvent.layout.y;
+              }}
               style={{
                 width: pageWidth,
                 height: pageHeight,
@@ -502,10 +512,7 @@ export function PdfReaderScreen({
                   measureInWindow: (cb: (x: number, y: number, width: number, height: number) => void) => void;
                 } | null;
               }}
-              onLayout={(event) => {
-                pageOffsets.current[index] = event.nativeEvent.layout.y;
-                measurePage(index);
-              }}
+              onLayout={() => measurePage(index)}
               style={{
                 width: pageBoxWidth,
                 height: pageHeight,
