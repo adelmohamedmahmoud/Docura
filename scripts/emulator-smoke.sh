@@ -19,12 +19,20 @@ HELPER="$(cd "$(dirname "$0")" && pwd)/uiautomator-tap.py"
 dump_ui() {
   # Remove the old dump first: a failed uiautomator run leaves the previous file behind, and
   # reading that stale file made every screen look identical while the walk was stuck.
-  adb shell rm -f "$UI" >/dev/null 2>&1
-  if ! adb shell uiautomator dump "$UI" >/dev/null 2>&1; then
-    echo "<!-- uiautomator dump failed -->"
-    return 0
-  fi
-  adb shell cat "$UI" 2>/dev/null
+  local attempt out
+  for attempt in 1 2 3; do
+    adb shell rm -f "$UI" >/dev/null 2>&1
+    if adb shell uiautomator dump "$UI" >/dev/null 2>&1; then
+      out=$(adb shell cat "$UI" 2>/dev/null)
+      if [ -n "$out" ] && printf '%s' "$out" | grep -q '<hierarchy'; then
+        printf '%s' "$out"
+        return 0
+      fi
+    fi
+    sleep 3
+  done
+  echo "<!-- uiautomator dump failed -->"
+  return 0
 }
 
 # What the phone is actually showing, so the log says whether DOCURA or the picker is in front.
@@ -195,21 +203,6 @@ if ! alive; then
   exit 1
 fi
 
-echo "--- quick actions: the first row a person meets"
-if tap_node "تحويل|Convert" quick-convert; then
-  sleep 10
-  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-quick-convert.xml"
-  if grep -q "ضغط إلى حجم" "$LOGS/ui-quick-convert.xml"; then
-    echo "the Convert quick action opened the tools screen"
-  else
-    echo "note: the Convert quick action did nothing visible"
-  fi
-  tap_node "الرئيسية|Home" back-home || true
-  sleep 8
-else
-  echo "note: the Convert quick action was not on the home screen"
-fi
-
 echo "--- import flow: tap the import action"
 if ! tap_node "Import document|استيراد مستند|Import" import; then
   echo "note: the import action was not on the home screen; skipping the import flow"
@@ -297,7 +290,10 @@ if tap_node "docura-test" open-doc; then
   printf '%s\n' "$(dump_ui)" > "$LOGS/ui-reader.xml"
   adb shell screencap -p /sdcard/docura-reader.png >/dev/null 2>&1 || true
   adb pull /sdcard/docura-reader.png "$LOGS/reader.png" >/dev/null 2>&1 || true
-  if grep -q "إغلاق" "$LOGS/ui-reader.xml" && ! grep -q "بفتح المستند" "$LOGS/ui-reader.xml"; then
+  adb shell input tap 540 900 >/dev/null 2>&1 || true
+  sleep 3
+  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-reader-chrome.xml"
+  if grep -q "إغلاق" "$LOGS/ui-reader-chrome.xml" && ! grep -q "بفتح المستند" "$LOGS/ui-reader-chrome.xml"; then
     echo "the reader opened the document"
   else
     echo "note: the reader did not show the document"
@@ -312,6 +308,21 @@ if tap_node "docura-test" open-doc; then
   fi
 else
   echo "note: the imported document was not on the home screen to open"
+fi
+
+echo "--- quick actions: the row exists once the library has a document"
+if tap_node "تحويل|Convert" quick-convert; then
+  sleep 10
+  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-quick-convert.xml"
+  if grep -q "ضغط إلى حجم" "$LOGS/ui-quick-convert.xml"; then
+    echo "the Convert quick action opened the tools screen"
+  else
+    echo "note: the Convert quick action did nothing visible"
+  fi
+  tap_node "الرئيسية|Home" back-home || true
+  sleep 8
+else
+  echo "note: the Convert quick action was not on the home screen"
 fi
 
 echo "--- folders: create one from the browse tab"
@@ -369,6 +380,13 @@ fi
 adb logcat -d > "$LOGS/logcat.txt"
 adb logcat -d -b crash > "$LOGS/logcat-crash.txt"
 if ! alive; then echo "::error::DOCURA died in the tools flow"; exit 1; fi
+
+# A sheet left open would swallow the tab taps; come back to the app first.
+if ! in_app; then
+  adb shell input keyevent 4 >/dev/null 2>&1 || true
+  sleep 4
+  echo "foreground before settings: $(foreground)"
+fi
 
 echo "--- settings: open it and check the tab bar does not cover the last row"
 if tap_node "Settings|الإعدادات" tab-settings; then
