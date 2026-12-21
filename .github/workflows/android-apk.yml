@@ -1,0 +1,148 @@
+# Builds an installable DOCURA APK on GitHub's runners and uploads it as an artifact.
+#
+# Run #1 failed in 36s: the committed Gradle wrapper jar was malformed. Run #2 failed in 52s
+# inside the settings script, because android/settings.gradle applied a native_modules.gradle
+# file that does not exist in this dependency tree. Both are fixed: this workflow asks the
+# official Gradle action for Gradle 9.4.1 and runs `gradle` directly (no wrapper involved), and
+# settings.gradle is now the React Native 0.89 template verbatim, with @react-native-community/cli
+# added to devDependencies so autolinking can run.
+#
+# Matches the project as it sits on disk:
+#   module            :app            (android/settings.gradle: include ':app')
+#   build type        release         (android/app/build.gradle)
+#   Gradle 9.4.1, JDK 17, compileSdk 35, buildTools 35.0.0, minSdk 24, Hermes on
+#   Node              >= 20 (package.json engines); the runner uses 22 LTS
+#
+# A release build needs NO secrets: android/app/build.gradle signs the release variant with
+# the debug certificate when DOCURA_STORE_FILE is not supplied, and a release APK carries the
+# JavaScript bundle, so it installs and runs on a phone with no Metro server.
+#
+# Secrets, all four or none:
+#   DOCURA_KEYSTORE_BASE64   base64 of the .keystore file
+#   DOCURA_STORE_PASSWORD
+#   DOCURA_KEY_ALIAS
+#   DOCURA_KEY_PASSWORD
+name: Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'Gradle task to run'
+        type: choice
+        options: [assembleRelease, assembleDebug]
+        default: assembleRelease
+  push:
+    tags:
+      - 'v*'
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install the Android SDK packages this project compiles against
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-35 build-tools;35.0.0 platform-tools'
+
+      # Installs Gradle 9.4.1 and caches the Gradle user home itself, so there is no separate
+      # cache step and no gradle wrapper involved.
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.4.1'
+
+      - name: Install JavaScript dependencies
+        run: npm ci --no-audit --no-fund
+
+      # A type error or a failed test costs seconds here and twenty minutes inside Gradle.
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Decode the release keystore, when one was supplied
+        id: keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.DOCURA_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "No keystore secret: the APK will be signed with the debug certificate."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/docura-release.keystore"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Build the APK
+        working-directory: android
+        env:
+          TASK: ${{ github.event.inputs.build_type || 'assembleRelease' }}
+          SIGNED: ${{ steps.keystore.outputs.signed }}
+          STORE_FILE: ${{ runner.temp }}/docura-release.keystore
+          STORE_PASSWORD: ${{ secrets.DOCURA_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.DOCURA_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.DOCURA_KEY_PASSWORD }}
+        run: |
+          ARGS="--no-daemon --stacktrace"
+          if [ "$SIGNED" = "true" ]; then
+            ARGS="$ARGS -PDOCURA_STORE_FILE=$STORE_FILE -PDOCURA_STORE_PASSWORD=$STORE_PASSWORD -PDOCURA_KEY_ALIAS=$KEY_ALIAS -PDOCURA_KEY_PASSWORD=$KEY_PASSWORD"
+          fi
+          gradle --version
+          set +e
+          gradle "$TASK" $ARGS 2>&1 | tee "$RUNNER_TEMP/gradle.log"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            {
+              echo "### Gradle error"
+              echo ""
+              echo '```'
+              awk '/^FAILURE: Build failed/,/^\* Try:/' "$RUNNER_TEMP/gradle.log" | head -n 60
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
+
+      # The release variant writes app-release.apk; a debug build writes app-debug.apk under
+      # outputs/apk/debug. Both are searched so the manual build_type input cannot break this.
+      - name: Collect the APK
+        run: |
+          mkdir -p out
+          find android/app/build/outputs/apk -name '*.apk' -print
+          APK=$(find android/app/build/outputs/apk -name '*.apk' | head -n 1)
+          test -n "$APK" || { echo "No APK was produced"; exit 1; }
+          cp "$APK" out/docura-0.1.0.apk
+          ls -l out/
+          {
+            echo "### DOCURA APK"
+            echo ""
+            echo "Source: \`$APK\`"
+            echo ""
+            echo "Signed with: ${{ steps.keystore.outputs.signed == 'true' && 'the supplied release key' || 'the debug certificate (installable, not publishable)' }}"
+            echo ""
+            echo "Size: $(du -h out/docura-0.1.0.apk | cut -f1)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: docura-apk
+          path: out/docura-0.1.0.apk
+          if-no-files-found: error
+          retention-days: 30

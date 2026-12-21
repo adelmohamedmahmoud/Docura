@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>DOCURA — preview</title>
+    <link rel="stylesheet" href="./fonts.css" />
+    <style>
+      html, body { margin: 0; padding: 0; background: #E9E9EE; }
+      body { display: flex; align-items: center; justify-content: center; min-height: 100vh; overflow: hidden; font-family: Inter, system-ui, sans-serif; }
+      #root { width: 100vw; height: 100vh; overflow: hidden; background: #F5F5F7; position: relative; }
+      * { -webkit-font-smoothing: antialiased; }
+      /* react-native-web resets */
+      #root > div { height: 100%; }
+      input, textarea { outline: none; border: none; background: transparent; font: inherit; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>

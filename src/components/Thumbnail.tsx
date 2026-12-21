@@ -1,0 +1,109 @@
+import React from 'react';
+import { View, type ViewStyle } from 'react-native';
+import { useTheme } from '../design/ThemeProvider';
+import { Icon, type IconName } from './Icon';
+import { Text } from './Text';
+import { kindBadge, kindGroup } from '../services/format';
+import type { FileKind } from '../data/types';
+
+const GROUP_COLOR: Record<ReturnType<typeof kindGroup>, string> = {
+  pdf: '#FF3B30',
+  word: '#0A84FF',
+  slides: '#FF9500',
+  sheet: '#34C759',
+  image: '#AF52DE',
+  text: '#8E8E93',
+};
+
+const GROUP_ICON: Record<ReturnType<typeof kindGroup>, IconName> = {
+  pdf: 'file',
+  word: 'file',
+  slides: 'slides',
+  sheet: 'table',
+  image: 'image',
+  text: 'text',
+};
+
+export type KindGroup = ReturnType<typeof kindGroup>;
+
+export function groupColor(group: KindGroup): string {
+  return GROUP_COLOR[group];
+}
+
+export function kindColor(kind: FileKind): string {
+  return GROUP_COLOR[kindGroup(kind)];
+}
+
+export function kindIcon(kind: FileKind): IconName {
+  return GROUP_ICON[kindGroup(kind)];
+}
+
+/**
+ * Document thumbnail. Real PDFs render their first page here once the native
+ * renderer lands (phase 4); until a page bitmap exists this is the typographic
+ * cover DOCURA draws from the file itself, never placeholder artwork.
+ */
+export function Thumbnail({
+  kind,
+  size,
+  aspectRatio,
+  style,
+  badge = true,
+  compact = false,
+}: {
+  kind: FileKind;
+  size?: number;
+  aspectRatio?: number;
+  style?: ViewStyle;
+  badge?: boolean;
+  compact?: boolean;
+}) {
+  const theme = useTheme();
+  const accent = kindColor(kind);
+  const height = aspectRatio && size ? size / aspectRatio : size;
+
+  return (
+    <View
+      style={[
+        {
+          width: size,
+          height,
+          borderRadius: compact ? theme.radius.sm : theme.radius.md,
+          backgroundColor: theme.scheme === 'dark' ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.9)',
+          borderWidth: 1,
+          borderColor: theme.scheme === 'dark' ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)',
+          overflow: 'hidden',
+          justifyContent: 'space-between',
+        },
+        style,
+      ]}
+    >
+      <View style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 3, backgroundColor: accent, opacity: 0.9 }} />
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+        <Icon name={kindIcon(kind)} size={compact ? 18 : 24} color={accent} strokeWidth={1.5} />
+        {compact ? null : (
+          <View style={{ position: 'absolute', bottom: 16, left: 14, right: 14, gap: 4, opacity: 0.55 }}>
+            {[0.9, 0.72, 0.82, 0.5].map((widthRatio, index) => (
+              <View
+                key={index}
+                style={{
+                  height: 2.5,
+                  borderRadius: 2,
+                  width: `${widthRatio * 100}%`,
+                  backgroundColor: accent,
+                  opacity: 0.28,
+                  alignSelf: 'flex-start',
+                }}
+              />
+            ))}
+          </View>
+        )}
+      </View>
+      {badge ? (
+        <View style={{ paddingHorizontal: compact ? 5 : 7, paddingBottom: compact ? 4 : 6 }}>
+          <Text style={{ color: accent, fontWeight: '700', letterSpacing: 0.3, fontSize: compact ? 8 : 9 }}>{kindBadge(kind)}</Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}

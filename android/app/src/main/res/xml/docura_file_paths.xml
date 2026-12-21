@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Files DOCURA is allowed to hand to other apps: only the cache directory where it
+  writes flattened copies and exports. The user's own documents are never exposed here.
+-->
+<paths>
+  <cache-path name="docura_exports" path="." />
+</paths>

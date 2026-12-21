@@ -1,0 +1,10 @@
+docura-tools-compress-ar-light|screen=tools&theme=light&lang=ar&compress=1|844
+docura-tools-compress-ar-dark|screen=tools&theme=dark&lang=ar&compress=1|844
+docura-download-folder-ar-light|screen=reader&theme=light&lang=ar&download=sheet&folder=المحاضرات&annotations=1&chrome=1|844
+docura-download-folder-ar-dark|screen=reader&theme=dark&lang=ar&download=sheet&folder=المحاضرات&annotations=1&chrome=1|844
+docura-download-pick-ar-light|screen=reader&theme=light&lang=ar&download=sheet&annotations=1&chrome=1|844
+docura-download-pick-ar-dark|screen=reader&theme=dark&lang=ar&download=sheet&annotations=1&chrome=1|844
+docura-download-donefolder-ar-light|screen=reader&theme=light&lang=ar&download=done&folder=المحاضرات&annotations=1&chrome=1|844
+docura-download-donefolder-ar-dark|screen=reader&theme=dark&lang=ar&download=done&folder=المحاضرات&annotations=1&chrome=1|844
+docura-settings-ar-light|screen=settings&theme=light&lang=ar|844
+docura-settings-ar-dark|screen=settings&theme=dark&lang=ar|844

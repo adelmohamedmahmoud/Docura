@@ -1,0 +1,13 @@
+// React Native 0.89 autolinking. The settings plugin comes from the Gradle plugin that ships
+// inside node_modules, and autolinkLibrariesFromCommand runs `@react-native-community/cli config`.
+//
+// The previous version applied `@react-native-community/cli-platform-android/native_modules.gradle`,
+// a file that does not exist in this dependency tree, which is why run #2 failed while the
+// settings script was being compiled: the failure was a missing script, before any project
+// was configured.
+pluginManagement { includeBuild("../node_modules/@react-native/gradle-plugin") }
+plugins { id("com.facebook.react.settings") }
+extensions.configure(com.facebook.react.ReactSettingsExtension){ ex -> ex.autolinkLibrariesFromCommand() }
+rootProject.name = 'docura'
+include ':app'
+includeBuild('../node_modules/@react-native/gradle-plugin')
