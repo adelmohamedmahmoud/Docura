@@ -27,13 +27,13 @@ tap_node() {
   local coords
   coords=$(printf '%s' "$xml" | python3 -c '
 import re, sys
-needle = sys.argv[1].lower()
+needles = [n.strip().lower() for n in sys.argv[1].split("|") if n.strip()]
 xml = sys.stdin.read()
 for node in re.finditer(r"<node[^>]*>", xml):
     tag = node.group(0)
     text = (re.search(r"text=\"([^\"]*)\"", tag) or [None, ""])[1]
     desc = (re.search(r"content-desc=\"([^\"]*)\"", tag) or [None, ""])[1]
-    if needle in text.lower() or needle in desc.lower():
+    if any(n in text.lower() or n in desc.lower() for n in needles):
         m = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", tag)
         if m:
             x1, y1, x2, y2 = map(int, m.groups())
@@ -87,7 +87,7 @@ sleep 20
 if ! alive; then echo "::error::DOCURA did not stay up after launch"; adb logcat -d > "$LOGS/logcat.txt"; exit 1; fi
 
 echo "--- import flow: tap the import action"
-if ! tap_node "Import document" import; then
+if ! tap_node "Import document|استيراد مستند" import; then
   echo "::error::import action not found on the home screen"
   adb logcat -d > "$LOGS/logcat.txt"
   exit 1
@@ -129,8 +129,75 @@ else
   echo "note: docura-test.pdf is not visible on the home screen after the import"
 fi
 
+echo "--- folders: create one from the browse tab"
+if tap_node "Browse|تصفّح" tab-browse; then
+  sleep 8
+  if tap_node "New folder|مجلد جديد" new-folder; then
+    sleep 6
+    adb shell input text "Smoke"
+    sleep 2
+    printf '%s\n' "$(dump_ui)" > "$LOGS/ui-folder-sheet.xml"
+    if tap_node "Create|إنشاء" folder-create; then
+      sleep 8
+      printf '%s\n' "$(dump_ui)" > "$LOGS/ui-folder-done.xml"
+      if grep -q "Smoke" "$LOGS/ui-folder-done.xml"; then echo "folder created and visible"; else echo "note: the new folder is not visible after Create"; fi
+    else
+      echo "note: the Create button was not found in the folder sheet"
+    fi
+    adb shell input keyevent 4 >/dev/null 2>&1 || true
+  else
+    echo "note: the New folder chip was not found"
+  fi
+else
+  echo "note: the Browse tab was not found"
+fi
+adb logcat -d > "$LOGS/logcat.txt"
+if ! alive; then echo "::error::DOCURA died in the folder flow"; adb logcat -d -b crash > "$LOGS/logcat-crash.txt"; exit 1; fi
+
+echo "--- tools: text to PDF needs no input file, so it proves the wiring"
+if tap_node "Tools|الأدوات" tab-tools; then
+  sleep 8
+  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-tools.xml"
+  if tap_node "Text to PDF|نص إلى PDF" tool-textpdf; then
+    sleep 6
+    adb shell input text "DOCURA smoke test"
+    sleep 2
+    if tap_node "Run|تنفيذ" tool-run; then
+      sleep 20
+      printf '%s\n' "$(dump_ui)" > "$LOGS/ui-tool-result.xml"
+      if grep -qE "Done|تم|docura-text" "$LOGS/ui-tool-result.xml"; then echo "text to PDF ran and reported a result"; else echo "note: no result sheet appeared for text to PDF"; fi
+      tap_node "Close|إغلاق|إلغاء" tool-close || true
+    else
+      echo "note: the Run button was not found in the tool sheet"
+    fi
+  else
+    echo "note: the Text to PDF card was not found"
+  fi
+else
+  echo "note: the Tools tab was not found"
+fi
+adb logcat -d > "$LOGS/logcat.txt"
+adb logcat -d -b crash > "$LOGS/logcat-crash.txt"
+if ! alive; then echo "::error::DOCURA died in the tools flow"; exit 1; fi
+
+echo "--- settings: open it and check the tab bar does not cover the last row"
+if tap_node "Settings|الإعدادات" tab-settings; then
+  sleep 8
+  adb shell input swipe 540 1600 540 400 300 >/dev/null 2>&1 || true
+  sleep 4
+  adb shell input swipe 540 1600 540 400 300 >/dev/null 2>&1 || true
+  sleep 4
+  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-settings.xml"
+  echo "note: compare the tab bar bounds and the lowest content bounds in ui-settings.xml"
+else
+  echo "note: the Settings tab was not found"
+fi
+adb logcat -d > "$LOGS/logcat.txt"
+if ! alive; then echo "::error::DOCURA died on the settings screen"; exit 1; fi
+if grep -q "FATAL EXCEPTION" "$LOGS/logcat.txt"; then echo "::error::FATAL EXCEPTION in logcat during the walk"; grep -A 30 "FATAL EXCEPTION" "$LOGS/logcat.txt" | head -60 || true; exit 1; fi
+
 echo "--- search flow"
-if ! tap_node "Search" search-open; then
+if ! tap_node "Search documents|ابحث في المستندات" search-open; then
   echo "note: no search entry point found; skipping the search step"
 else
   sleep 6
