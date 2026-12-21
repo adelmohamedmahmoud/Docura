@@ -46,11 +46,12 @@ export function TabBar({
     <View
       pointerEvents="box-none"
       style={{
-        position: 'absolute',
-        left: 0,
-        right: 0,
-        bottom: insets.bottom + TAB_BAR_GAP,
+        // A layout element, not an overlay. While this was absolutely positioned the navigator
+        // reserved no height for it, so every screen scrolled underneath the bar and the search
+        // action sat on top of it. In flow, the navigator measures the bar and the screens end
+        // above it, on every device.
         paddingHorizontal: theme.spacing.xl,
+        paddingBottom: insets.bottom + TAB_BAR_GAP,
         flexDirection: theme.row,
         alignItems: 'center',
         gap: theme.spacing.md,

@@ -1,20 +1,21 @@
 import React, { useMemo } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, TextInput, View } from 'react-native';
 import { useI18n, useTheme } from '../design/ThemeProvider';
 import { useInsets } from '../design/insets';
 import { Screen } from '../components/Screen';
 import { Text } from '../components/Text';
 import { Icon } from '../components/Icon';
-import { IconButton } from '../components/Button';
+import { Button, IconButton } from '../components/Button';
 import { SearchField } from '../components/SearchField';
 import { FileRow, FileTile } from '../components/FileTile';
 import { EmptyState } from '../components/EmptyState';
 import { Glass } from '../components/Glass';
+import { Sheet } from '../components/Sheet';
 import { documentCountLabel } from '../i18n/plural';
-import { tabBarClearance } from '../design/tabBar';
 import { useLibrary } from '../state/libraryStore';
 import { useSettings } from '../state/settingsStore';
 import type { SortKey } from '../data/types';
+import { createFolderEverywhere } from '../services/libraryService';
 
 export type BrowseScreenProps = {
   onOpenDocument: (id: string) => void;
@@ -45,7 +46,10 @@ export function BrowseScreen({ onOpenDocument }: BrowseScreenProps) {
   const exitSelection = useLibrary((s) => s.exitSelection);
   const toggleFavorite = useLibrary((s) => s.toggleFavorite);
   const remove = useLibrary((s) => s.remove);
-  const visible = useLibrary((s) => s.visibleDocuments)();
+  const [activeFolder, setActiveFolder] = React.useState<string | null>(null);
+  const [creatingFolder, setCreatingFolder] = React.useState(false);
+  const [folderName, setFolderName] = React.useState('');
+  const visible = useLibrary((s) => s.visibleDocuments)(activeFolder);
 
   const columns = width >= 380 ? 3 : 2;
   const gridGap = theme.spacing.lg;
@@ -100,11 +104,17 @@ export function BrowseScreen({ onOpenDocument }: BrowseScreenProps) {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ paddingHorizontal: horizontal, gap: theme.spacing.sm, paddingTop: theme.spacing.xl }}
         >
-          <FolderChip label={t('browse.root')} icon="folder" active />
+          <FolderChip label={t('browse.root')} icon="folder" active={activeFolder === null} onPress={() => setActiveFolder(null)} />
           {folders.map((folder) => (
-            <FolderChip key={folder.id} label={folder.name} icon="folder" />
+            <FolderChip
+              key={folder.id}
+              label={folder.name}
+              icon="folder"
+              active={activeFolder === folder.id}
+              onPress={() => setActiveFolder(folder.id)}
+            />
           ))}
-          <FolderChip label={t('browse.newFolder')} icon="folderPlus" dashed />
+          <FolderChip label={t('browse.newFolder')} icon="folderPlus" dashed onPress={() => { setFolderName(''); setCreatingFolder(true); }} />
         </ScrollView>
       </View>
 
@@ -121,7 +131,7 @@ export function BrowseScreen({ onOpenDocument }: BrowseScreenProps) {
           contentContainerStyle={{
             paddingHorizontal: horizontal,
             paddingTop: theme.spacing.lg,
-            paddingBottom: tabBarClearance(insets.bottom, theme.spacing.xxl + (selectionMode ? 42 : 0)),
+            paddingBottom: theme.spacing.xxl + (selectionMode ? 42 : 0),
             gap: theme.spacing.xxl,
           }}
           showsVerticalScrollIndicator={false}
@@ -144,7 +154,7 @@ export function BrowseScreen({ onOpenDocument }: BrowseScreenProps) {
         </ScrollView>
       ) : (
         <ScrollView
-          contentContainerStyle={{ paddingBottom: tabBarClearance(insets.bottom, theme.spacing.xxl + (selectionMode ? 42 : 0)) }}
+          contentContainerStyle={{ paddingBottom: theme.spacing.xxl + (selectionMode ? 42 : 0) }}
           showsVerticalScrollIndicator={false}
         >
           <View
@@ -226,13 +236,61 @@ export function BrowseScreen({ onOpenDocument }: BrowseScreenProps) {
           </Text>
         </View>
       ) : null}
+
+      {creatingFolder ? (
+        <Sheet
+          title={t('folder.new.title')}
+          onCancel={() => setCreatingFolder(false)}
+          actions={
+            <Button
+              label={t('folder.new.create')}
+              disabled={folderName.trim().length === 0}
+              onPress={async () => {
+                const name = folderName.trim();
+                if (!name) return;
+                setCreatingFolder(false);
+                await createFolderEverywhere(name, null);
+              }}
+            />
+          }
+        >
+          <TextInput
+            value={folderName}
+            onChangeText={setFolderName}
+            placeholder={t('folder.new.placeholder')}
+            placeholderTextColor={theme.colors.textSecondary}
+            autoFocus
+            returnKeyType="done"
+            onSubmitEditing={async () => {
+              const name = folderName.trim();
+              if (!name) return;
+              setCreatingFolder(false);
+              await createFolderEverywhere(name, null);
+            }}
+            accessibilityLabel={t('folder.new.placeholder')}
+            style={[
+              theme.type.callout,
+              {
+                minHeight: theme.control.md,
+                paddingHorizontal: theme.spacing.lg,
+                borderRadius: theme.radius.card,
+                borderWidth: 1,
+                borderColor: theme.colors.separator,
+                backgroundColor: theme.colors.background,
+                color: theme.colors.textPrimary,
+                textAlign: theme.textAlign,
+              },
+            ]}
+          />
+        </Sheet>
+      ) : null}
     </View>
   );
 }
 
-function FolderChip({ label, icon, active, dashed }: { label: string; icon: 'folder' | 'folderPlus'; active?: boolean; dashed?: boolean }) {
+function FolderChip({ label, icon, active, dashed, onPress }: { label: string; icon: 'folder' | 'folderPlus'; active?: boolean; dashed?: boolean; onPress?: () => void }) {
   const theme = useTheme();
-  return (
+  const body = (
     <View
       style={{
         flexDirection: theme.row,
@@ -251,6 +309,12 @@ function FolderChip({ label, icon, active, dashed }: { label: string; icon: 'fol
         {label}
       </Text>
     </View>
+  );
+  if (!onPress) return body;
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label}>
+      {body}
+    </Pressable>
   );
 }
 

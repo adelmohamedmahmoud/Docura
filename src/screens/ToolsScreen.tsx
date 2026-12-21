@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, ScrollView, TextInput, View } from 'react-native';
 import { useI18n, useTheme } from '../design/ThemeProvider';
 import { Screen } from '../components/Screen';
 import { Text } from '../components/Text';
@@ -10,7 +10,27 @@ import { isNativeAvailable, type NativeCapability } from '../services/nativeBrid
 import { useLibrary } from '../state/libraryStore';
 import { CompressSheet } from '../components/CompressSheet';
 import { compressToTarget, type CompressOutcome } from '../services/compressRunner';
-import { compress as engineCompress, toolkitAvailable } from '../services/nativeToolkit';
+import {
+  compress as engineCompress,
+  deletePages,
+  extractPages,
+  imagesToPdf,
+  merge,
+  pageCount,
+  pdfToImages,
+  pdfToText,
+  protect,
+  rotatePages,
+  saveToDownloads,
+  shareFile,
+  stamp,
+  textToPdf,
+  toolkitAvailable,
+} from '../services/nativeToolkit';
+import { parsePageRanges } from '../services/pdfToolkit';
+import { pickDocuments } from '../services/filePicker';
+import { Sheet } from '../components/Sheet';
+import { Button } from '../components/Button';
 import { CONVERSIONS, resolveSupport, limitNoteKey, type Conversion } from '../services/conversion';
 import type { StringKey } from '../i18n/strings';
 
@@ -48,6 +68,150 @@ const CREATE: Tool[] = [
   { key: 'tool.imagesToPdf', icon: 'image', needs: 'pdf' },
 ];
 
+/**
+ * What each tool needs and what it does.
+ *
+ * Every card in this screen used to be a Pressable with no onPress, so the whole toolkit did
+ * nothing when tapped. Each entry below picks its input, runs the native operation that already
+ * ships in the APK, and hands the result back to the screen to save.
+ */
+type ToolInput = 'pdf' | 'files' | 'text' | 'pdfText' | 'pages' | 'order' | 'secret' | 'none';
+
+type ToolOutcome =
+  | { kind: 'file'; path: string; fileName: string }
+  | { kind: 'text'; text: string }
+  | { kind: 'images'; count: number };
+
+type ToolSpec = { input: ToolInput; run: (uris: string[], text: string) => Promise<ToolOutcome> };
+
+const rangeOfAllPages = async (uri: string): Promise<number[]> => {
+  const total = await pageCount(uri);
+  return Array.from({ length: total }, (_, index) => index);
+};
+
+const pagesFrom = (text: string, total: number): number[] => {
+  const selection = parsePageRanges(text, total);
+  if (selection.error) throw new Error(selection.error.message);
+  return selection.pages;
+};
+
+const orderFrom = (text: string, total: number): number[] => {
+  const pages = text
+    .split(',')
+    .map((part) => Number(part.trim()))
+    .filter((page) => Number.isInteger(page) && page >= 1 && page <= total)
+    .map((page) => page - 1);
+  if (pages.length === 0) throw new Error('Page order is empty');
+  return pages;
+};
+
+const TOOL_SPECS: Partial<Record<StringKey, ToolSpec>> = {
+  'tool.merge': {
+    input: 'files',
+    run: async (uris) => {
+      if (uris.length < 2) throw new Error('Pick at least two files');
+      return { kind: 'file', path: await merge(uris), fileName: 'docura-merged.pdf' };
+    },
+  },
+  'tool.split': {
+    input: 'pages',
+    run: async (uris, text) => {
+      const pages = pagesFrom(text, await pageCount(uris[0]!));
+      return { kind: 'file', path: await extractPages(uris[0]!, pages), fileName: 'docura-split.pdf' };
+    },
+  },
+  'tool.extractPages': {
+    input: 'pages',
+    run: async (uris, text) => {
+      const pages = pagesFrom(text, await pageCount(uris[0]!));
+      return { kind: 'file', path: await extractPages(uris[0]!, pages), fileName: 'docura-pages.pdf' };
+    },
+  },
+  'tool.reorder': {
+    input: 'order',
+    run: async (uris, text) => {
+      const pages = orderFrom(text, await pageCount(uris[0]!));
+      return { kind: 'file', path: await extractPages(uris[0]!, pages), fileName: 'docura-reordered.pdf' };
+    },
+  },
+  'tool.deletePages': {
+    input: 'pages',
+    run: async (uris, text) => {
+      const pages = pagesFrom(text, await pageCount(uris[0]!));
+      return { kind: 'file', path: await deletePages(uris[0]!, pages), fileName: 'docura-trimmed.pdf' };
+    },
+  },
+  'tool.rotate': {
+    input: 'pdf',
+    run: async (uris) => ({
+      kind: 'file',
+      path: await rotatePages(uris[0]!, await rangeOfAllPages(uris[0]!), 90),
+      fileName: 'docura-rotated.pdf',
+    }),
+  },
+  'tool.compress': {
+    input: 'pdf',
+    run: async (uris) => {
+      const result = await engineCompress(uris[0]!, 0.6, 55);
+      return { kind: 'file', path: result.path, fileName: 'docura-compressed.pdf' };
+    },
+  },
+  'tool.password': {
+    input: 'secret',
+    run: async (uris, text) => {
+      if (!text) throw new Error('Password is empty');
+      return { kind: 'file', path: await protect(uris[0]!, text, text), fileName: 'docura-protected.pdf' };
+    },
+  },
+  'tool.watermark': {
+    input: 'pdfText',
+    run: async (uris, text) => ({
+      kind: 'file',
+      path: await stamp(uris[0]!, text, false),
+      fileName: 'docura-watermarked.pdf',
+    }),
+  },
+  'tool.pageNumbers': {
+    input: 'pdf',
+    run: async (uris) => ({
+      kind: 'file',
+      path: await stamp(uris[0]!, '', true),
+      fileName: 'docura-numbered.pdf',
+    }),
+  },
+  'tool.extractText': {
+    input: 'pdf',
+    run: async (uris) => {
+      const result = await pdfToText(uris[0]!);
+      return { kind: 'text', text: result.text };
+    },
+  },
+  'tool.extractImages': {
+    input: 'pdf',
+    run: async (uris) => {
+      const images = await pdfToImages(uris[0]!, 2);
+      for (const [index, path] of images.entries()) {
+        await saveToDownloads(path, `docura-page-${index + 1}.png`, 'image/png');
+      }
+      return { kind: 'images', count: images.length };
+    },
+  },
+  'tool.textToPdf': {
+    input: 'text',
+    run: async (_uris, text) => {
+      if (!text.trim()) throw new Error('Text is empty');
+      return { kind: 'file', path: await textToPdf(text), fileName: 'docura-text.pdf' };
+    },
+  },
+  'tool.imagesToPdf': {
+    input: 'files',
+    run: async (uris) => {
+      if (uris.length === 0) throw new Error('Pick at least one image');
+      return { kind: 'file', path: await imagesToPdf(uris), fileName: 'docura-images.pdf' };
+    },
+  },
+};
+
 export type ToolsScreenProps = {
   /** Opens the compress sheet on mount; preview harness only. */
   previewCompress?: 'open' | 'met' | 'short' | false;
@@ -73,6 +237,66 @@ export function ToolsScreen({ previewCompress = false }: ToolsScreenProps) {
         ? { status: 'met', path: 'preview', sizeBytes: 6_100_000, quality: 0.62, attempts: [] }
         : null;
   const [outcome, setOutcome] = useState<CompressOutcome | null>(previewOutcome);
+  const [pending, setPending] = useState<{ key: StringKey; spec: ToolSpec } | null>(null);
+  const [promptValue, setPromptValue] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [toolResult, setToolResult] = useState<{ kind: 'file' | 'text' | 'images'; title: string; body: string; sharePath?: string } | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+
+  const promptKeyFor = (input: ToolInput): StringKey =>
+    input === 'secret'
+      ? 'tools.prompt.password'
+      : input === 'pages'
+        ? 'tools.prompt.pages'
+        : input === 'order'
+          ? 'tools.prompt.order'
+          : input === 'pdfText'
+            ? 'tools.prompt.watermark'
+            : 'tools.prompt.text';
+
+  const execute = async (spec: ToolSpec, text: string) => {
+    setBusy(true);
+    try {
+      let uris: string[] = [];
+      if (spec.input !== 'text' && spec.input !== 'none') {
+        const picked = await pickDocuments();
+        uris = picked.map((file) => file.uri);
+        if (uris.length === 0) return;
+      }
+      const result = await spec.run(uris, text);
+      if (result.kind === 'file') {
+        const saved = await saveToDownloads(result.path, result.fileName);
+        setToolResult({
+          kind: 'file',
+          title: t('tools.result.title'),
+          body: `${saved.fileName} · ${t('tools.result.savedTo')}${saved.location}`,
+          sharePath: result.path,
+        });
+      } else if (result.kind === 'text') {
+        setToolResult({ kind: 'text', title: t('tools.result.textTitle'), body: result.text || '—' });
+      } else {
+        setToolResult({ kind: 'images', title: t('tools.result.title'), body: `${result.count}` });
+      }
+    } catch (error: any) {
+      setFailure(error?.message ?? String(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleTool = async (key: StringKey) => {
+    const spec = TOOL_SPECS[key];
+    if (!spec || !toolkitAvailable()) {
+      setFailure(t('tools.unsupported'));
+      return;
+    }
+    if (spec.input === 'text' || spec.input === 'pdfText' || spec.input === 'pages' || spec.input === 'order' || spec.input === 'secret') {
+      setPromptValue('');
+      setPending({ key, spec });
+      return;
+    }
+    await execute(spec, '');
+  };
 
   // The biggest file in the library is the one worth compressing.
   const heaviest = [...documents].sort((a, b) => b.sizeBytes - a.sizeBytes)[0] ?? null;
@@ -84,7 +308,12 @@ export function ToolsScreen({ previewCompress = false }: ToolsScreenProps) {
       <GroupLabel>{t(label)}</GroupLabel>
       <View style={{ paddingHorizontal: theme.spacing.xxl, flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.md }}>
         {tools.map((tool) => (
-          <ToolCard key={tool.key} tool={tool} />
+          <ToolCard
+            key={tool.key}
+            tool={tool}
+            onPress={() => void handleTool(tool.key)}
+            unavailable={!TOOL_SPECS[tool.key]}
+          />
         ))}
       </View>
     </View>
@@ -223,6 +452,86 @@ export function ToolsScreen({ previewCompress = false }: ToolsScreenProps) {
           }}
         />
       ) : null}
+
+      {pending ? (
+        <Sheet
+          title={t(promptKeyFor(pending.spec.input))}
+          onCancel={() => setPending(null)}
+          actions={
+            <Button
+              label={t('tools.run')}
+              onPress={() => {
+                const job = pending;
+                setPending(null);
+                if (job) void execute(job.spec, promptValue);
+              }}
+            />
+          }
+        >
+          <TextInput
+            value={promptValue}
+            onChangeText={setPromptValue}
+            autoFocus
+            accessibilityLabel={t(promptKeyFor(pending.spec.input))}
+            style={[
+              theme.type.callout,
+              {
+                minHeight: theme.control.md,
+                paddingHorizontal: theme.spacing.lg,
+                borderRadius: theme.radius.card,
+                borderWidth: 1,
+                borderColor: theme.colors.separator,
+                backgroundColor: theme.colors.background,
+                color: theme.colors.textPrimary,
+                textAlign: theme.textAlign,
+              },
+            ]}
+          />
+        </Sheet>
+      ) : null}
+
+      {toolResult ? (
+        <Sheet
+          title={toolResult.title}
+          onCancel={() => setToolResult(null)}
+          actions={
+            toolResult.sharePath ? (
+              <Button label={t('tools.result.share')} onPress={() => void shareFile(toolResult.sharePath!, 'application/pdf')} />
+            ) : undefined
+          }
+        >
+          <ScrollView style={{ maxHeight: 260 }} showsVerticalScrollIndicator={false}>
+            <Text variant="callout" color="secondary">
+              {toolResult.body}
+            </Text>
+          </ScrollView>
+        </Sheet>
+      ) : null}
+
+      {failure ? (
+        <Sheet title={t('tools.error.title')} onCancel={() => setFailure(null)}>
+          <Text variant="callout" color="secondary">
+            {failure}
+          </Text>
+        </Sheet>
+      ) : null}
+
+      {busy ? (
+        <View
+          style={{
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            top: 0,
+            bottom: 0,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: 'rgba(0,0,0,0.32)',
+          }}
+        >
+          <Text variant="headline">{t('tools.run.running')}</Text>
+        </View>
+      ) : null}
     </Screen>
   );
 }
@@ -280,13 +589,14 @@ function ConversionRow({ conversion, first }: { conversion: Conversion; first: b
   );
 }
 
-function ToolCard({ tool }: { tool: Tool }) {
+function ToolCard({ tool, onPress, unavailable }: { tool: Tool; onPress?: () => void; unavailable?: boolean }) {
   const theme = useTheme();
   const { t } = useI18n();
-  const ready = isNativeAvailable(tool.needs);
+  const ready = isNativeAvailable(tool.needs) && !unavailable;
 
   return (
     <Pressable
+      onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={t(tool.key)}
       style={({ pressed }) => ({

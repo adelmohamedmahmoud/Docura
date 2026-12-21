@@ -7,7 +7,7 @@
  */
 import { createRepository, type DocumentRepository } from '../data/repository';
 import { useLibrary } from '../state/libraryStore';
-import type { DocumentItem } from '../data/types';
+import type { DocumentItem, FolderItem } from '../data/types';
 import { kindFromName } from './format';
 
 let repository: DocumentRepository | null = null;
@@ -48,6 +48,23 @@ export async function importPickedFiles(files: Array<{ uri: string; name: string
   }
   await loadLibrary();
   return imported;
+}
+
+/**
+ * Creates a folder in the library index. The browse screen's "New folder" chip had no press
+ * handler at all, so tapping it did nothing; this is the path it now calls.
+ */
+export async function createFolderEverywhere(name: string, parentId: string | null = null): Promise<FolderItem> {
+  const folder: FolderItem = {
+    id: `folder-${Date.now()}`,
+    name: name.trim(),
+    parentId,
+    createdAt: new Date().toISOString(),
+  };
+  await getRepository().upsertFolder(folder);
+  const snapshot = await getRepository().load();
+  useLibrary.getState().setFolders(snapshot.folders);
+  return folder;
 }
 
 export async function setFavoriteEverywhere(id: string, favorite: boolean): Promise<void> {
