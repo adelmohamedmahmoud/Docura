@@ -78,6 +78,14 @@ android {
         resources {
             excludes += ["META-INF/*.kotlin_module"]
         }
+        jniLibs {
+            // Several dependencies ship their own libc++_shared.so. One of them is old enough to
+            // lack __cxa_init_primary_exception, and when it won the merge libfbjni.so could not
+            // resolve that symbol: the app died in MainApplication.onCreate with
+            // SoLoaderDSONotFoundError before any UI. The copies in src/main/jniLibs are React
+            // Native's own, taken from react-android 0.89.1, and project libraries win this merge.
+            pickFirsts += ["**/libc++_shared.so"]
+        }
     }
 
     compileOptions {

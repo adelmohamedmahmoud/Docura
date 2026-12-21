@@ -13,6 +13,9 @@ ACT="$PKG/.MainActivity"
 
 echo "workspace: $(pwd)"
 adb devices
+echo "device api: $(adb shell getprop ro.build.version.sdk | tr -d '\r')"
+echo "--- packaged libc++_shared.so (must be React Native's copy, md5 ddcb87ced2cdb2702e985a45bdd675d6 for x86_64)"
+unzip -p "$APK" lib/x86_64/libc++_shared.so 2>/dev/null | md5sum
 echo "--- install"
 adb install -r "$APK" 2>&1 | tee "$LOGS/install.txt"
 adb logcat -c || true
