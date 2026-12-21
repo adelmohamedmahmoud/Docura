@@ -101,7 +101,11 @@ jobs:
           KEY_ALIAS: ${{ secrets.DOCURA_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.DOCURA_KEY_PASSWORD }}
         run: |
-          ARGS="--no-daemon --stacktrace"
+          # No stale build output and no stale cache entry: the previous failure was a generated
+          # PackageList.java whose packages were not on the classpath, and a cached autolinking
+          # result would keep reproducing it.
+          rm -rf build app/build
+          ARGS="--no-daemon --stacktrace --no-build-cache"
           if [ "$SIGNED" = "true" ]; then
             ARGS="$ARGS -PDOCURA_STORE_FILE=$STORE_FILE -PDOCURA_STORE_PASSWORD=$STORE_PASSWORD -PDOCURA_KEY_ALIAS=$KEY_ALIAS -PDOCURA_KEY_PASSWORD=$KEY_PASSWORD"
           fi
@@ -119,6 +123,23 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
           exit "$status"
+
+      # The generated autolinking result and the real dependency list in one place, so a mismatch
+      # between them is visible in the log instead of being inferred from a javac error.
+      - name: Show the generated autolinking configuration
+        if: always()
+        working-directory: android
+        run: |
+          echo "### android/build/generated/autolinking/autolinking.json"
+          if [ -f build/generated/autolinking/autolinking.json ]; then
+            jq -r '.dependencies | keys[]' build/generated/autolinking/autolinking.json || cat build/generated/autolinking/autolinking.json
+          else
+            echo "missing; searching:"
+            find . -name 'autolinking.json' -print
+          fi
+          echo "### react-native config (autolinked android dependencies)"
+          cd ..
+          npx --no-install @react-native-community/cli config 2>&1 | head -c 20000 || true
 
       # Nobody should have to read a log by hand: the full Gradle output comes back as an artifact.
       - name: Upload the Gradle log when the build fails

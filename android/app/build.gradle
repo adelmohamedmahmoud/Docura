@@ -5,6 +5,17 @@ apply plugin: "org.jetbrains.kotlin.android"
 apply plugin: "com.facebook.react"
 
 /**
+ * Autolinking, app side. android/settings.gradle runs `@react-native-community/cli config`
+ * and includes every library's Gradle project, and this block is what adds those projects
+ * to :app's compile classpath. Without it the generated PackageList.java names packages
+ * (`com.op.sqlite`, `com.swmansion.reanimated`, ...) that javac cannot see, because the
+ * projects are in the build but nothing depends on them.
+ */
+react {
+    autolinkLibrariesWithApp()
+}
+
+/**
  * DOCURA release configuration.
  *
  * No production key is committed. When the owner supplies DOCURA_STORE_FILE and the
@@ -15,6 +26,8 @@ apply plugin: "com.facebook.react"
 android {
     namespace "com.docura"
     compileSdk rootProject.ext.compileSdkVersion
+    buildToolsVersion rootProject.ext.buildToolsVersion
+    ndkVersion rootProject.ext.ndkVersion
 
     defaultConfig {
         applicationId "com.docura"
