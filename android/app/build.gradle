@@ -1,5 +1,6 @@
 apply plugin: "com.android.application"
-apply plugin: "org.jetbrains.kotlin.android"
+// AGP 9.0 provides Kotlin support built in and rejects the standalone Kotlin Android plugin
+// ("no longer required for Kotlin support since AGP 9.0"), so it is not applied here.
 apply plugin: "com.facebook.react"
 
 /**
@@ -70,8 +71,14 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
+    // With AGP 9's built-in Kotlin the options block may come from AGP instead of the Kotlin
+    // Android plugin; set the target when it is available and ignore it otherwise.
+    try {
+        kotlinOptions {
+            jvmTarget = "17"
+        }
+    } catch (Throwable ignored) {
+        logger.lifecycle("DOCURA: kotlinOptions not available (AGP built-in Kotlin), using defaults.")
     }
 }
 
