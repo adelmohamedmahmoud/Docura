@@ -9,9 +9,9 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
-import com.google.android.gms.mlkit.documentscan.GmsDocumentScannerOptions
-import com.google.android.gms.mlkit.documentscan.GmsDocumentScanning
-import com.google.android.gms.mlkit.documentscan.GmsDocumentScanningResult
+import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
@@ -41,7 +41,7 @@ class DocuraScannerModule(private val context: ReactApplicationContext) :
 
   @ReactMethod
   fun startScan(promise: Promise) {
-    val activity = currentActivity
+    val activity = context.currentActivity
     if (activity == null) {
       promise.reject("scanner_no_activity", "No foreground activity")
       return
@@ -72,7 +72,7 @@ class DocuraScannerModule(private val context: ReactApplicationContext) :
       }
   }
 
-  override fun onActivityResult(activity: Activity?, requestCode: Int, resultCode: Int, data: Intent?) {
+  override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
     if (requestCode != REQUEST_SCAN) return
     val promise = pendingScan ?: return
     pendingScan = null

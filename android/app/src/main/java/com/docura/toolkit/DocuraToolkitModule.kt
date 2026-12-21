@@ -29,10 +29,9 @@ import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.encryption.AccessPermission
 import com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
-import com.tom_roush.pdfbox.pdmodel.font.Standard14Fonts
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
-import com.tom_roush.pdfbox.util.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import java.io.File
 import java.io.FileOutputStream
 import org.json.JSONArray
@@ -58,7 +57,7 @@ class DocuraToolkitModule(private val context: ReactApplicationContext) :
 
   /** The folder picker is a system activity, so its answer arrives here, not inline. */
   private val folderListener: ActivityEventListener = object : BaseActivityEventListener() {
-    override fun onActivityResult(activity: Activity?, requestCode: Int, resultCode: Int, data: Intent?) {
+    override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
       if (requestCode != pickFolderCode) return
       val promise = folderPromise ?: return
       folderPromise = null
@@ -191,7 +190,7 @@ class DocuraToolkitModule(private val context: ReactApplicationContext) :
   fun protect(uri: String, userPassword: String, ownerPassword: String, promise: Promise) {
     try {
       open(uri).use { document ->
-        val permission = AccessPermission().apply { canPrint = true }
+        val permission = AccessPermission().apply { setCanPrint(true) }
         val policy = StandardProtectionPolicy(ownerPassword, userPassword, permission).apply {
           encryptionKeyLength = 128
         }
@@ -479,7 +478,7 @@ class DocuraToolkitModule(private val context: ReactApplicationContext) :
                 val size = (pageHeight * 0.018).toFloat().coerceAtLeast(6f)
                 stream.beginText()
                 stream.setNonStrokingColor(color[0], color[1], color[2])
-                stream.setFont(PDType1Font(Standard14Fonts.FontName.HELVETICA), size)
+                stream.setFont(PDType1Font(PDType1Font.HELVETICA), size)
                 stream.newLineAtOffset(px, py - size)
                 stream.showText(op.getString("text"))
                 stream.endText()
@@ -527,7 +526,7 @@ class DocuraToolkitModule(private val context: ReactApplicationContext) :
    */
   @ReactMethod
   fun shareFile(path: String, mimeType: String, title: String, promise: Promise) {
-    val activity = currentActivity
+    val activity = context.currentActivity
     if (activity == null) {
       promise.reject("toolkit_no_activity", "No foreground activity")
       return
@@ -658,7 +657,7 @@ class DocuraToolkitModule(private val context: ReactApplicationContext) :
 
   @ReactMethod
   fun pickDownloadFolder(promise: Promise) {
-    val activity = currentActivity
+    val activity = context.currentActivity
     if (activity == null) {
       promise.reject("toolkit_no_activity", "The folder picker needs a visible screen")
       return
