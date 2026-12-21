@@ -222,18 +222,25 @@ if tap_node "Tools|الأدوات" tab-tools; then
     # when a dump fails: that is the difference between "no sheet" and "no dump".
     adb shell screencap -p /sdcard/docura-sheet.png >/dev/null 2>&1 || true
     adb pull /sdcard/docura-sheet.png "$LOGS/tool-sheet.png" >/dev/null 2>&1 || true
-    # The prompt sheet's field takes focus on open; tapping a node here can hit the scrim and
-    # close the sheet, which is what made the earlier walk miss the Run button.
-    adb shell input text "Hi"
-    sleep 4
-    # The keyboard covers the sheet's action row, and a focused field with a blinking cursor keeps
-    # the UI from ever going idle, so uiautomator returns nothing while it is up. Back closes the
-    # keyboard first (the input method takes that key), which uncovers the Run button and lets the
-    # dump settle. Without this the walk read "no Run button" on a sheet that was plainly open.
-    adb shell input keyevent 4 >/dev/null 2>&1 || true
-    sleep 6
+    # The prompt sheet's field takes focus on open, so the keyboard is up and its blinking cursor
+    # keeps the UI from ever going idle: uiautomator returns nothing at all while it is showing.
+    # Back is not the way out. In the previous walk the back key went to the app instead of the
+    # keyboard, DOCURA exited to the launcher, and the system then recorded an ANR for the key it
+    # could no longer deliver, which the walk read as "the app died". Turning the input method off
+    # takes the keyboard window away without sending the app any key at all, and typing still works
+    # because "input text" injects key events straight into the focused field.
+    IME=$(adb shell ime list -s 2>/dev/null | head -1 | tr -d '\r')
+    if [ -n "$IME" ]; then
+      echo "the keyboard is covering the sheet; turning the input method off to read the sheet"
+      adb shell ime disable "$IME" >/dev/null 2>&1 || true
+      sleep 10
+    else
+      echo "note: no input method was listed, so the keyboard could not be turned off"
+    fi
     adb shell screencap -p /sdcard/docura-sheet2.png >/dev/null 2>&1 || true
     adb pull /sdcard/docura-sheet2.png "$LOGS/tool-sheet-open.png" >/dev/null 2>&1 || true
+    adb shell input text "Docura" >/dev/null 2>&1 || true
+    sleep 8
     if tap_node "Run|تنفيذ" tool-run; then
       sleep 25
       adb shell screencap -p /sdcard/docura-result.png >/dev/null 2>&1 || true
@@ -258,6 +265,13 @@ fi
 adb logcat -d > "$LOGS/logcat.txt"
 adb logcat -d -b crash > "$LOGS/logcat-crash.txt"
 if ! alive; then echo "::error::DOCURA died in the tools flow"; exit 1; fi
+
+# Put the keyboard back for the rest of the walk, which types into search.
+if [ -n "${IME:-}" ]; then
+  adb shell ime enable "$IME" >/dev/null 2>&1 || true
+  adb shell ime set "$IME" >/dev/null 2>&1 || true
+  sleep 3
+fi
 
 # Start the rest of the walk from the home screen: anything the tool step left open (a sheet, the
 # keyboard, a result dialog) would otherwise hide the home screen from every later step.
