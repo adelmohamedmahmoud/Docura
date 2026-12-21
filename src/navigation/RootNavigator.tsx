@@ -18,11 +18,16 @@ import { Text } from '../components/Text';
 import { Icon } from '../components/Icon';
 import { openPdf } from '../services/pdfEngine';
 import type { PdfPageSource } from '../services/pdfEngine';
-import { rememberPage } from '../services/libraryService';
+import { rememberPage, importPickedFiles } from '../services/libraryService';
+import { pickDocuments } from '../services/filePicker';
+import { FileActionsSheet } from '../components/FileActionsSheet';
+import { TrashScreen } from '../screens/TrashScreen';
+import type { DocumentItem } from '../data/types';
 
 export type RootStackParamList = {
   Tabs: undefined;
   Search: undefined;
+  Trash: undefined;
   /** The reader. A document id, not a page source: the screen opens the file itself. */
   Reader: { documentId: string };
 };
@@ -34,6 +39,23 @@ type TabsProps = NativeStackScreenProps<RootStackParamList, 'Tabs'>;
 
 function Tabs({ navigation }: TabsProps) {
   const markOpened = useLibrary((s) => s.markOpened);
+  const [actionsFor, setActionsFor] = useState<DocumentItem | null>(null);
+
+  /**
+   * The add button in the tab bar imports a document, wherever the user is.
+   *
+   * Import used to live only on the home screen, so adding a file from Browse or Tools meant
+   * going home first. A failure here has nowhere to show a sheet, so it is logged and the
+   * library simply does not change.
+   */
+  const addDocument = async () => {
+    try {
+      const files = await pickDocuments();
+      if (files.length > 0) await importPickedFiles(files);
+    } catch (error) {
+      console.error('[docura] import from the tab bar failed', error);
+    }
+  };
 
   /**
    * Opening a document now opens the reader.
@@ -48,13 +70,14 @@ function Tabs({ navigation }: TabsProps) {
   };
 
   return (
-    <Tab.Navigator
+    <View style={{ flex: 1 }}>
+      <Tab.Navigator
       screenOptions={{ headerShown: false, animation: 'fade' }}
       tabBar={({ state, navigation: tabNavigation }) => (
         <TabBar
           active={state.routes[state.index]?.name as TabKey}
           onSelect={(key) => (tabNavigation as { navigate: (name: string) => void }).navigate(key)}
-          onSearch={() => navigation.navigate('Search')}
+          onAdd={() => void addDocument()}
         />
       )}
     >
@@ -64,14 +87,23 @@ function Tabs({ navigation }: TabsProps) {
             onOpenSearch={() => navigation.navigate('Search')}
             onOpenDocument={openDocument}
             onNavigate={(tab) => tabNavigation.navigate(tab)}
+            onFileActions={setActionsFor}
           />
         )}
       </Tab.Screen>
-      <Tab.Screen name="browse">{() => <BrowseScreen onOpenDocument={openDocument} />}</Tab.Screen>
+      <Tab.Screen name="browse">
+        {() => <BrowseScreen onOpenDocument={openDocument} onFileActions={setActionsFor} />}
+      </Tab.Screen>
       <Tab.Screen name="tools" component={ToolsScreen} />
-      <Tab.Screen name="favorites">{() => <FavoritesScreen onOpenDocument={openDocument} />}</Tab.Screen>
-      <Tab.Screen name="settings" component={SettingsScreen} />
-    </Tab.Navigator>
+      <Tab.Screen name="favorites">
+        {() => <FavoritesScreen onOpenDocument={openDocument} onFileActions={setActionsFor} />}
+      </Tab.Screen>
+      <Tab.Screen name="settings">
+        {() => <SettingsScreen onOpenTrash={() => navigation.navigate('Trash')} />}
+      </Tab.Screen>
+      </Tab.Navigator>
+      <FileActionsSheet doc={actionsFor} onClose={() => setActionsFor(null)} />
+    </View>
   );
 }
 
@@ -160,6 +192,9 @@ export function RootNavigator() {
             }}
           />
         )}
+      </Stack.Screen>
+      <Stack.Screen name="Trash" options={{ presentation: 'modal' }}>
+        {({ navigation }) => <TrashScreen onClose={() => navigation.goBack()} />}
       </Stack.Screen>
       <Stack.Screen name="Reader" options={{ animation: 'slide_from_right' }}>
         {({ navigation, route }) => (

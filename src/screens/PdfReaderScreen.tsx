@@ -55,6 +55,9 @@ export function PdfReaderScreen({
   const scrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
   const [current, setCurrent] = useState(Math.min(initialPage, source.pageCount - 1));
   const [chrome, setChrome] = useState(true);
+  // The pen and colour row is its own layer: it floats over the page and the reader can put it
+  // away, so the page is full width while reading and the row is one tap away when writing.
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [shareWarnings, setShareWarnings] = useState<FlattenWarning[] | null>(
     previewShare === 'warning' ? ['arabic-note'] : null,
   );
@@ -651,9 +654,8 @@ export function PdfReaderScreen({
             </View>
           </Glass>
 
-          {/* The tool row is wide: a colour, three recents, five tools, three sizes and two history
-              buttons. On a narrow phone it would run past the screen edge and clip the last of
-              them, so it scrolls sideways instead. */}
+          {/* The pen and colour row, floating over the page and only while it is asked for. */}
+          {toolsOpen ? (
           <Glass
             cornerRadius={theme.radius.pill}
             intensity="panel"
@@ -760,6 +762,40 @@ export function PdfReaderScreen({
               <Icon name="arrowRight" size={18} color={theme.colors.textPrimary} strokeWidth={2} />
             </Pressable>
             </ScrollView>
+          </Glass>
+          ) : null}
+
+          {/* The one control for the pen row: it floats beside the page strip, so the row is
+              always one tap away and the page keeps the full width when it is put away. */}
+          <Glass
+            cornerRadius={theme.radius.pill}
+            intensity="panel"
+            style={{
+              position: 'absolute',
+              bottom: insets.bottom + 74,
+              [theme.isRTL ? 'left' : 'right']: theme.spacing.md,
+              padding: theme.spacing.xs,
+            }}
+          >
+            <Pressable
+              onPress={() => {
+                setToolsOpen((open) => {
+                  if (open) setTool('read');
+                  return !open;
+                });
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={toolsOpen ? t('reader.hideTools') : t('reader.showTools')}
+              accessibilityState={{ expanded: toolsOpen }}
+              style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}
+            >
+              <Icon
+                name={toolsOpen ? 'close' : 'pen'}
+                size={19}
+                color={toolsOpen ? theme.colors.accent : theme.colors.textPrimary}
+                strokeWidth={2}
+              />
+            </Pressable>
           </Glass>
 
           <Glass

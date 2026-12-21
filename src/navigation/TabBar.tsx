@@ -20,7 +20,8 @@ export const TABS: TabDefinition[] = [
  * Floating Liquid Glass tab bar.
  *
  * A detached capsule holding five destinations, with the selected one lifted into
- * its own inner glass pill, plus a separate circular glass action beside it.
+ * its own inner glass pill, plus a separate circular glass action beside it. The circle adds a
+ * document: search moved into the home screen, where the field already was.
  *
  * Sizing decision: at 390pt the capsule keeps 16pt side margins and 10pt to the
  * action circle, which leaves ~58pt per destination — above the 44pt minimum touch
@@ -30,11 +31,12 @@ export const TABS: TabDefinition[] = [
 export function TabBar({
   active,
   onSelect,
-  onSearch,
+  onAdd,
 }: {
   active: TabKey;
   onSelect: (key: TabKey) => void;
-  onSearch?: () => void;
+  /** Adds a document. It used to be search here, but search already lives on the home screen. */
+  onAdd?: () => void;
 }) {
   const theme = useTheme();
   const { t } = useI18n();
@@ -126,7 +128,7 @@ export function TabBar({
         </View>
       </Glass>
 
-      {onSearch ? (
+      {onAdd ? (
         <Glass
           cornerRadius={actionSize / 2}
           intensity="panel"
@@ -139,12 +141,12 @@ export function TabBar({
           }}
         >
           <Pressable
-            onPress={onSearch}
+            onPress={onAdd}
             accessibilityRole="button"
-            accessibilityLabel={t('home.search')}
+            accessibilityLabel={t('home.import')}
             style={{ width: actionSize, height: actionSize, alignItems: 'center', justifyContent: 'center' }}
           >
-            <Icon name="search" size={21} color={theme.colors.textPrimary} strokeWidth={2.1} />
+            <Icon name="plus" size={23} color={theme.colors.textPrimary} strokeWidth={2.2} />
           </Pressable>
         </Glass>
       ) : null}

@@ -19,13 +19,17 @@ import { summariseStorage } from '../services/storageStats';
 import { formatBytes, formatRelativeDate, kindLabel, nameWithoutExtension } from '../services/format';
 import { profile } from '../services/profile';
 import { importPickedFiles } from '../services/libraryService';
+import { activeDocuments } from '../services/trash';
 import { pickDocuments } from '../services/filePicker';
 import type { TabKey } from '../navigation/types';
+import type { DocumentItem } from '../data/types';
 
 export type HomeScreenProps = {
   onOpenSearch: () => void;
   onOpenDocument: (id: string) => void;
   onNavigate: (tab: TabKey) => void;
+  /** Opens the file menu a long press asks for. */
+  onFileActions?: (doc: DocumentItem) => void;
 };
 
 /** Today's date, with a plain fallback: a missing formatter must not take the screen down. */
@@ -43,10 +47,12 @@ function greetingKey(hour: number) {
   return 'greeting.evening' as const;
 }
 
-export function HomeScreen({ onOpenSearch, onOpenDocument, onNavigate }: HomeScreenProps) {
+export function HomeScreen({ onOpenSearch, onOpenDocument, onNavigate, onFileActions }: HomeScreenProps) {
   const theme = useTheme();
   const { t, n } = useI18n();
-  const documents = useLibrary((s) => s.documents);
+  const allDocuments = useLibrary((s) => s.documents);
+  // A deleted document waits in the trash: it must not appear on the home screen.
+  const documents = activeDocuments(allDocuments);
   const language = useSettings((s) => s.language);
 
   const recents = recentDocuments(documents, 6);
@@ -241,7 +247,12 @@ export function HomeScreen({ onOpenSearch, onOpenDocument, onNavigate }: HomeScr
                     {index > 0 ? (
                       <View style={{ height: 0.5, backgroundColor: theme.colors.separator, marginStart: theme.spacing.xxl + 52 }} />
                     ) : null}
-                    <FileRow doc={doc} onPress={() => onOpenDocument(doc.id)} showChevron />
+                    <FileRow
+                      doc={doc}
+                      onPress={() => onOpenDocument(doc.id)}
+                      onLongPress={() => onFileActions?.(doc)}
+                      showChevron
+                    />
                   </View>
                 ))}
               </View>

@@ -15,7 +15,7 @@ import type { Language, StringKey } from '../i18n/strings';
 import { profile } from '../services/profile';
 import { kindColor } from '../components/Thumbnail';
 
-export function SettingsScreen() {
+export function SettingsScreen({ onOpenTrash }: { onOpenTrash?: () => void } = {}) {
   const theme = useTheme();
   const { t } = useI18n();
   const settings = useSettings();
@@ -183,6 +183,12 @@ export function SettingsScreen() {
         <ToggleRow label={t('settings.localOnly')} icon="shield" value={settings.localOnly} onChange={() => settings.toggle('localOnly')} />
       </Card>
 
+      {/* Library */}
+      <GroupLabel>{t('settings.library')}</GroupLabel>
+      <Card>
+        <LinkRow label={t('trash.title')} value={t('settings.trashValue')} first onPress={onOpenTrash} />
+      </Card>
+
       {/* About */}
       <GroupLabel>{t('settings.about')}</GroupLabel>
       <Card>
@@ -298,12 +304,15 @@ function ToggleRow({
   );
 }
 
-function LinkRow({ label, value, first }: { label: string; value?: string; first?: boolean }) {
+function LinkRow({ label, value, first, onPress }: { label: string; value?: string; first?: boolean; onPress?: () => void }) {
   const theme = useTheme();
   return (
     <View>
       {!first ? <Separator /> : null}
       <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={label}
         style={({ pressed }) => ({
           flexDirection: theme.row,
           alignItems: 'center',

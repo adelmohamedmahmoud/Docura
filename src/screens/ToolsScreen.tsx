@@ -8,6 +8,7 @@ import { Glass } from '../components/Glass';
 import { GroupLabel } from '../components/SectionHeader';
 import { isNativeAvailable, type NativeCapability } from '../services/nativeBridge';
 import { useLibrary } from '../state/libraryStore';
+import { activeDocuments } from '../services/trash';
 import { CompressSheet } from '../components/CompressSheet';
 import { compressToTarget, type CompressOutcome } from '../services/compressRunner';
 import {
@@ -230,7 +231,7 @@ export type ToolsScreenProps = {
 export function ToolsScreen({ previewCompress = false, previewPrompt = false }: ToolsScreenProps) {
   const theme = useTheme();
   const { t } = useI18n();
-  const documents = useLibrary((s) => s.documents);
+  const documents = activeDocuments(useLibrary((s) => s.documents));
   // `previewCompress={false}` used to open the sheet, because false is not undefined.
   const [compressOpen, setCompressOpen] = useState(Boolean(previewCompress));
   const previewOutcome: CompressOutcome | null =

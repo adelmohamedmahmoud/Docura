@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { DocumentItem, FolderItem, SortDirection, SortKey } from '../data/types';
 import { defaultSettings, useSettings } from './settingsStore';
 import { filterDocuments, sortDocuments } from '../services/libraryQuery';
+import { activeDocuments } from '../services/trash';
 
 export type LibraryState = {
   documents: DocumentItem[];
@@ -27,6 +28,8 @@ export type LibraryState = {
   exitSelection: () => void;
   setDeviceCapacity: (bytes: number) => void;
   visibleDocuments: (folderId?: string | null) => DocumentItem[];
+  /** Documents in the trash, most recently deleted first. */
+  trashedDocuments: () => DocumentItem[];
 };
 
 export const useLibrary = create<LibraryState>()((set, get) => ({
@@ -71,9 +74,14 @@ export const useLibrary = create<LibraryState>()((set, get) => ({
   exitSelection: () => set({ selectionMode: false, selectedIds: [] }),
   setDeviceCapacity: (bytes) => set({ deviceCapacityBytes: bytes }),
 
+  trashedDocuments: () =>
+    get()
+      .documents.filter((doc) => Boolean(doc.deletedAt))
+      .sort((a, b) => String(b.deletedAt).localeCompare(String(a.deletedAt))),
+
   visibleDocuments: (folderId) => {
     const state = get();
-    const filtered = filterDocuments(state.documents, {
+    const filtered = filterDocuments(activeDocuments(state.documents), {
       search: state.search,
       ...(folderId === undefined ? {} : { folderId }),
     });

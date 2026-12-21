@@ -20,6 +20,13 @@ export type DocumentItem = {
   lastPage?: number;
   /** content:// URI handed to us by the Storage Access Framework. */
   uri: string;
+  /**
+   * When the document was deleted, or null/absent while it is in the library.
+   *
+   * Deleting only marks the document: the file on the device is never touched, and the row
+   * waits in the trash until the trash is emptied.
+   */
+  deletedAt?: string | null;
 };
 
 export type FolderItem = {

@@ -8,11 +8,20 @@ import { EmptyState } from '../components/EmptyState';
 import { documentCountLabel } from '../i18n/plural';
 import { useLibrary } from '../state/libraryStore';
 import { favoriteDocuments } from '../services/libraryQuery';
+import { activeDocuments } from '../services/trash';
+import type { DocumentItem } from '../data/types';
 
-export function FavoritesScreen({ onOpenDocument }: { onOpenDocument: (id: string) => void }) {
+export function FavoritesScreen({
+  onOpenDocument,
+  onFileActions,
+}: {
+  onOpenDocument: (id: string) => void;
+  /** Opens the file menu a long press asks for. */
+  onFileActions?: (doc: DocumentItem) => void;
+}) {
   const theme = useTheme();
   const { t, n, language } = useI18n();
-  const documents = useLibrary((s) => s.documents);
+  const documents = activeDocuments(useLibrary((s) => s.documents));
   const toggleFavorite = useLibrary((s) => s.toggleFavorite);
   const favorites = favoriteDocuments(documents);
 
@@ -43,7 +52,12 @@ export function FavoritesScreen({ onOpenDocument }: { onOpenDocument: (id: strin
               {index > 0 ? (
                 <View style={{ height: 0.5, backgroundColor: theme.colors.separator, marginStart: theme.spacing.xxl + 52 }} />
               ) : null}
-              <FileRow doc={doc} onPress={() => onOpenDocument(doc.id)} onLongPress={() => toggleFavorite(doc.id)} showChevron />
+              <FileRow
+                doc={doc}
+                onPress={() => onOpenDocument(doc.id)}
+                onLongPress={() => (onFileActions ? onFileActions(doc) : toggleFavorite(doc.id))}
+                showChevron
+              />
             </View>
           ))}
         </View>

@@ -455,6 +455,11 @@ if [ -n "$READER_DOC" ]; then
   # 2. A stroke drawn in pen mode lands under the finger: one diagonal drag from a known point.
   adb shell input tap 540 400 >/dev/null 2>&1 || true
   sleep 3
+  # The pen row floats and starts hidden, so the walk opens it with its own control first.
+  tap_node "القلم والألوان|Pen and colours" tool-open || true
+  sleep 4
+  adb shell screencap -p /sdcard/docura-tools-open.png >/dev/null 2>&1 || true
+  adb pull /sdcard/docura-tools-open.png "$LOGS/reader-tools-open.png" >/dev/null 2>&1 || true
   tap_node "قلم|Pen" tool-pen || true
   sleep 4
   adb shell input swipe 300 650 700 1000 900 >/dev/null 2>&1 || true
@@ -492,6 +497,78 @@ if [ -n "$READER_DOC" ]; then
 else
   echo "note: the imported document was not on the home screen to open"
 fi
+
+echo "--- tab bar: the floating action adds a document"
+printf '%s\n' "$(dump_ui)" > "$LOGS/ui-tabbar.xml"
+if grep -q "استيراد مستند\|Import document" "$LOGS/ui-tabbar.xml" && ! grep -q "ابحث في المستندات" "$LOGS/ui-tabbar.xml"; then
+  echo "the tab bar action is the add button, and the search button is gone"
+else
+  echo "note: the tab bar still shows a search action or has no add action; see ui-tabbar.xml"
+fi
+
+echo "--- file menu: a long press on a file offers download and delete"
+if in_app; then
+  FILE_COORDS=$(printf '%s' "$(dump_ui)" | python3 "$HELPER" "محاضرات" 2>/dev/null)
+  if [ -n "$FILE_COORDS" ]; then
+    # A long press is a press that stays put: same point, held.
+    adb shell input swipe $FILE_COORDS $FILE_COORDS 900 >/dev/null 2>&1 || true
+    sleep 8
+    adb shell screencap -p /sdcard/docura-file-menu.png >/dev/null 2>&1 || true
+    adb pull /sdcard/docura-file-menu.png "$LOGS/file-menu.png" >/dev/null 2>&1 || true
+    printf '%s\n' "$(dump_ui)" > "$LOGS/ui-file-menu.xml"
+    if grep -q "تنزيل\|Download" "$LOGS/ui-file-menu.xml" && grep -q "حذف\|Delete" "$LOGS/ui-file-menu.xml"; then
+      echo "the long press opened the file menu with download and delete"
+      # Delete it: it must leave the library and turn up in the trash.
+      if tap_node "حذف|Delete" menu-delete; then
+        sleep 10
+        printf '%s\n' "$(dump_ui)" > "$LOGS/ui-after-delete.xml"
+        adb shell screencap -p /sdcard/docura-after-delete.png >/dev/null 2>&1 || true
+        adb pull /sdcard/docura-after-delete.png "$LOGS/after-delete.png" >/dev/null 2>&1 || true
+        if grep -q "محاضرات" "$LOGS/ui-after-delete.xml"; then
+          echo "note: the deleted file is still on the home screen"
+        else
+          echo "the deleted file left the library"
+        fi
+      else
+        echo "note: the delete action was not found in the file menu"
+      fi
+    else
+      echo "note: the long press did not open a file menu; see ui-file-menu.xml"
+    fi
+  else
+    echo "note: no file row was found to long-press"
+  fi
+else
+  echo "note: DOCURA is not in front, so the file menu step is skipped"
+fi
+
+echo "--- trash: the deleted file waits there"
+if tap_node "Settings|الإعدادات" tab-settings-trash; then
+  sleep 8
+  if tap_node "سلة المهملات|Trash" trash-open; then
+    sleep 10
+    printf '%s\n' "$(dump_ui)" > "$LOGS/ui-trash.xml"
+    adb shell screencap -p /sdcard/docura-trash.png >/dev/null 2>&1 || true
+    adb pull /sdcard/docura-trash.png "$LOGS/trash.png" >/dev/null 2>&1 || true
+    if grep -q "محاضرات" "$LOGS/ui-trash.xml"; then
+      echo "the deleted file is in the trash"
+      tap_node "استرجاع|Restore" trash-restore || true
+      sleep 8
+      printf '%s\n' "$(dump_ui)" > "$LOGS/ui-trash-restored.xml"
+    else
+      echo "note: the trash did not list the deleted file; see ui-trash.xml"
+    fi
+    adb shell input keyevent 4 >/dev/null 2>&1 || true
+    sleep 5
+  else
+    echo "note: the trash entry was not on the settings screen"
+  fi
+else
+  echo "note: the settings tab was not found for the trash step"
+fi
+adb logcat -d > "$LOGS/logcat.txt"
+adb logcat -d -b crash > "$LOGS/logcat-crash.txt"
+if ! alive; then echo "::error::DOCURA died in the trash flow"; exit 1; fi
 
 echo "--- quick actions: the row exists once the library has a document"
 if tap_node "تحويل|Convert" quick-convert; then

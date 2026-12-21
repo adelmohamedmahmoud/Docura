@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS documents (
   last_opened_at TEXT,
   page_count INTEGER,
   last_page INTEGER,
-  uri TEXT NOT NULL
+  uri TEXT NOT NULL,
+  deleted_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_documents_folder ON documents(folder_id);
 CREATE INDEX IF NOT EXISTS idx_documents_modified ON documents(modified_at DESC);
@@ -46,6 +47,7 @@ type DocumentRow = {
   page_count: number | null;
   last_page: number | null;
   uri: string;
+  deleted_at: string | null;
 };
 
 export class SqliteRepository implements DocumentRepository {
@@ -54,7 +56,14 @@ export class SqliteRepository implements DocumentRepository {
   private ready: Promise<void>;
 
   constructor() {
-    this.ready = this.db.execute(SCHEMA).then(() => undefined);
+    // CREATE TABLE IF NOT EXISTS leaves an existing table alone, so a database written by an
+    // earlier build has no deleted_at column. Adding it is a one-time no-op error when it is
+    // already there, which is exactly what a migration should be.
+    this.ready = this.db
+      .execute(SCHEMA)
+      .then(() => this.db.execute('ALTER TABLE documents ADD COLUMN deleted_at TEXT'))
+      .then(() => undefined)
+      .catch(() => undefined);
   }
 
   async load(): Promise<LibrarySnapshot> {
@@ -74,6 +83,7 @@ export class SqliteRepository implements DocumentRepository {
         pageCount: row.page_count ?? undefined,
         lastPage: row.last_page ?? undefined,
         uri: row.uri,
+        deletedAt: row.deleted_at ?? null,
       })),
       folders: (folders.rows as Array<{ id: string; name: string; parent_id: string | null; created_at: string }>).map((row) => ({
         id: row.id,
@@ -87,14 +97,15 @@ export class SqliteRepository implements DocumentRepository {
   async upsertDocument(doc: DocumentItem): Promise<void> {
     await this.ready;
     await this.db.execute(
-      `INSERT INTO documents (id, name, kind, size_bytes, modified_at, folder_id, favorite, last_opened_at, page_count, last_page, uri)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO documents (id, name, kind, size_bytes, modified_at, folder_id, favorite, last_opened_at, page_count, last_page, uri, deleted_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          name = excluded.name, kind = excluded.kind, size_bytes = excluded.size_bytes,
          modified_at = excluded.modified_at, folder_id = excluded.folder_id,
          favorite = excluded.favorite, last_opened_at = excluded.last_opened_at,
-         page_count = excluded.page_count, last_page = excluded.last_page, uri = excluded.uri`,
-      [doc.id, doc.name, doc.kind, doc.sizeBytes, doc.modifiedAt, doc.folderId, doc.favorite ? 1 : 0, doc.lastOpenedAt, doc.pageCount ?? null, doc.lastPage ?? null, doc.uri],
+         page_count = excluded.page_count, last_page = excluded.last_page, uri = excluded.uri,
+         deleted_at = excluded.deleted_at`,
+      [doc.id, doc.name, doc.kind, doc.sizeBytes, doc.modifiedAt, doc.folderId, doc.favorite ? 1 : 0, doc.lastOpenedAt, doc.pageCount ?? null, doc.lastPage ?? null, doc.uri, doc.deletedAt ?? null],
     );
   }
 

@@ -13,17 +13,20 @@ import { Glass } from '../components/Glass';
 import { Sheet } from '../components/Sheet';
 import { documentCountLabel } from '../i18n/plural';
 import { useLibrary } from '../state/libraryStore';
+import { activeDocuments } from '../services/trash';
 import { useSettings } from '../state/settingsStore';
-import type { SortKey } from '../data/types';
+import type { SortKey, DocumentItem } from '../data/types';
 import { createFolderEverywhere } from '../services/libraryService';
 
 export type BrowseScreenProps = {
+  /** Opens the file menu a long press asks for. */
+  onFileActions?: (doc: DocumentItem) => void;
   onOpenDocument: (id: string) => void;
 };
 
 const SORT_ORDER: SortKey[] = ['date', 'name', 'size', 'type'];
 
-export function BrowseScreen({ onOpenDocument }: BrowseScreenProps) {
+export function BrowseScreen({ onOpenDocument, onFileActions }: BrowseScreenProps) {
   const theme = useTheme();
   const { t, n } = useI18n();
   const insets = useInsets();
@@ -32,7 +35,8 @@ export function BrowseScreen({ onOpenDocument }: BrowseScreenProps) {
   const viewMode = useSettings((s) => s.viewMode);
   const setViewMode = useSettings((s) => s.setViewMode);
 
-  const documents = useLibrary((s) => s.documents);
+  const allDocuments = useLibrary((s) => s.documents);
+  const documents = activeDocuments(allDocuments);
   const folders = useLibrary((s) => s.folders);
   const search = useLibrary((s) => s.search);
   const setSearch = useLibrary((s) => s.setSearch);
@@ -146,7 +150,7 @@ export function BrowseScreen({ onOpenDocument }: BrowseScreenProps) {
                   selectionMode={selectionMode}
                   selected={selectedSet.has(doc.id)}
                   onPress={() => (selectionMode ? toggleSelected(doc.id) : onOpenDocument(doc.id))}
-                  onLongPress={() => enterSelection(doc.id)}
+                  onLongPress={() => (onFileActions ? onFileActions(doc) : enterSelection(doc.id))}
                 />
               ))}
             </View>
@@ -175,7 +179,7 @@ export function BrowseScreen({ onOpenDocument }: BrowseScreenProps) {
                   selectionMode={selectionMode}
                   selected={selectedSet.has(doc.id)}
                   onPress={() => (selectionMode ? toggleSelected(doc.id) : onOpenDocument(doc.id))}
-                  onLongPress={() => enterSelection(doc.id)}
+                  onLongPress={() => (onFileActions ? onFileActions(doc) : enterSelection(doc.id))}
                 />
               </View>
             ))}

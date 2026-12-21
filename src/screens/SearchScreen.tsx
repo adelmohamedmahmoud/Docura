@@ -9,6 +9,7 @@ import { FileRow } from '../components/FileTile';
 import { EmptyState } from '../components/EmptyState';
 import { useLibrary } from '../state/libraryStore';
 import { filterDocuments, sortDocuments } from '../services/libraryQuery';
+import { activeDocuments } from '../services/trash';
 import { countLabel } from '../i18n/plural';
 
 export function SearchScreen({
@@ -24,7 +25,7 @@ export function SearchScreen({
   const theme = useTheme();
   const { t, n, language } = useI18n();
   const insets = useInsets();
-  const documents = useLibrary((s) => s.documents);
+  const documents = activeDocuments(useLibrary((s) => s.documents));
   const [query, setQuery] = useState(initialQuery);
 
   const results = useMemo(

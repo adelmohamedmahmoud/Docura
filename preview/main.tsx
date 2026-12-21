@@ -203,7 +203,7 @@ function Shell() {
     <View style={{ flex: 1 }}>
       <View style={{ flex: 1 }}>{body}</View>
       {screen === 'search' || screen === 'reader' ? null : (
-        <TabBar active={tab} onSelect={setTab} onSearch={() => undefined} />
+        <TabBar active={tab} onSelect={setTab} onAdd={() => undefined} />
       )}
     </View>
   );
