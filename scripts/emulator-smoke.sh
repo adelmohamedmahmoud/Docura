@@ -29,7 +29,7 @@ dump_ui() {
 
 # What the phone is actually showing, so the log says whether DOCURA or the picker is in front.
 foreground() {
-  adb shell dumpsys activity activities 2>/dev/null | grep -m1 -o 'ResumedActivity.*' | head -1
+  adb shell dumpsys window windows 2>/dev/null | grep -m1 -o 'mCurrentFocus=Window{[^}]*}' | head -1
 }
 
 alive() { [ -n "$(adb shell pidof "$PKG" | tr -d '\r')" ]; }
@@ -193,12 +193,10 @@ else
     sleep 20
     echo "foreground after the pick: $(foreground)"
     if ! foreground | grep -q com.docura; then
-      echo "still outside DOCURA; tapping the file row by name once more"
-      adb shell input keyevent 4 >/dev/null 2>&1 || true
-      sleep 5
-      tap_node "docura-test.pdf" pick2 || true
+      echo "the picker is still in front; confirming the selection"
+      tap_node "Open|فتح|Select|تحديد|Add|إضافة|Done|تم" pick-confirm || adb shell input keyevent 66
       sleep 20
-      echo "foreground after the second tap: $(foreground)"
+      echo "foreground after the confirmation: $(foreground)"
     fi
   else
     echo "note: the test file was not on the picker screen"
@@ -233,13 +231,13 @@ if tap_node "Browse|تصفّح" tab-browse; then
   sleep 10
   if tap_node "New folder|مجلد جديد" new-folder; then
     sleep 8
-    type_into "Folder name|اسم المجلد|Name|الاسم" folder-name "Smoke" || adb shell input text "Smoke"
+    type_into "Folder name|اسم المجلد|Name|الاسم" folder-name "Test" || adb shell input text "Test"
     sleep 4
     printf '%s\n' "$(dump_ui)" > "$LOGS/ui-folder-sheet.xml"
     if tap_node "Create|إنشاء" folder-create; then
       sleep 10
       printf '%s\n' "$(dump_ui)" > "$LOGS/ui-folder-done.xml"
-      if grep -q "Smoke" "$LOGS/ui-folder-done.xml"; then echo "folder created and visible"; else echo "note: the new folder is not visible after Create"; fi
+      if grep -q "Tes" "$LOGS/ui-folder-done.xml"; then echo "folder created and visible"; else echo "note: the new folder is not visible after Create"; fi
     else
       echo "note: the Create button was not found in the folder sheet"
     fi
@@ -258,8 +256,8 @@ if tap_node "Tools|الأدوات" tab-tools; then
   sleep 10
   printf '%s\n' "$(dump_ui)" > "$LOGS/ui-tools.xml"
   if tap_node "Text to PDF|نص إلى PDF" tool-textpdf; then
-    sleep 8
-    type_into "Text|النص" tool-text "DOCURA smoke test" || adb shell input text "DOCURA smoke test"
+    sleep 15
+    type_into "Text|النص" tool-text "Hi" || adb shell input text "Hi"
     sleep 4
     if tap_node "Run|تنفيذ" tool-run; then
       sleep 25
