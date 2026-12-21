@@ -43,7 +43,7 @@ export function FileTile({
               padding: selected ? 1 : 3,
             }}
           >
-            <Thumbnail kind={doc.kind} size={width - (selected ? 2 : 6)} aspectRatio={0.78} />
+            <Thumbnail kind={doc.kind} doc={doc} size={width - (selected ? 2 : 6)} aspectRatio={0.78} />
             {selectionMode ? (
               <View
                 style={{
@@ -110,7 +110,7 @@ export function FileRow({
       })}
     >
       <View style={{ marginEnd: theme.spacing.lg, flexShrink: 0 }}>
-        <Thumbnail kind={doc.kind} size={40} aspectRatio={0.8} compact />
+        <Thumbnail kind={doc.kind} doc={doc} size={40} aspectRatio={0.8} compact />
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text variant="callout" numberOfLines={1} style={{ fontWeight: '500' }}>

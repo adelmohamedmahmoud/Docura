@@ -489,6 +489,12 @@ if [ -n "$READER_DOC" ]; then
   adb shell input keyevent 4 >/dev/null 2>&1 || true
   sleep 10
   printf '%s\n' "$(dump_ui)" > "$LOGS/ui-reader-back.xml"
+  # The cover of the card is the page the reader stopped on: page 2 here, whose bar is orange
+  # where page 1's is black, so the screenshot says which page the cover shows.
+  sleep 8
+  adb shell screencap -p /sdcard/docura-covers.png >/dev/null 2>&1 || true
+  adb pull /sdcard/docura-covers.png "$LOGS/library-covers.png" >/dev/null 2>&1 || true
+  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-library-covers.xml"
   if grep -q "إجراءات سريعة" "$LOGS/ui-reader-back.xml"; then
     echo "back returned to the home screen"
   else
