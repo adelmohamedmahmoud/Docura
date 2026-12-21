@@ -303,7 +303,8 @@ if tap_node "Tools|الأدوات" tab-tools; then
   printf '%s\n' "$(dump_ui)" > "$LOGS/ui-tools.xml"
   # The tool cards sit below the fold, and uiautomator only reports what is on screen, so the
   # walk scrolls one screen at a time until the card it wants appears.
-  if tap_scrolling "Text to PDF|نص إلى PDF" tool-textpdf; then
+  # The conversion list above the cards uses the same words, so match the card's own label.
+  if tap_scrolling "desc:نص إلى PDF|desc:Text to PDF" tool-textpdf; then
     sleep 15
     # The prompt sheet's field takes focus on open; tapping a node here can hit the scrim and
     # close the sheet, which is what made the earlier walk miss the Run button.

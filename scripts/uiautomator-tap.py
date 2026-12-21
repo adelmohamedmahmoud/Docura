@@ -17,7 +17,11 @@ def main() -> int:
     if len(sys.argv) < 2:
         print('usage: uiautomator-tap.py "needle|other needle" < dump.xml', file=sys.stderr)
         return 2
-    needles = [n.strip().lower() for n in sys.argv[1].split('|') if n.strip()]
+    raw = [n.strip() for n in sys.argv[1].split('|') if n.strip()]
+    # "desc:" restricts a needle to content-desc. The tools screen lists a conversion row and a
+    # tool card with the same words, and only the card is a button.
+    desc_only = all(n.lower().startswith('desc:') for n in raw)
+    needles = [n[5:].lower() if n.lower().startswith('desc:') else n.lower() for n in raw]
     xml = sys.stdin.read()
     best = None
     for node in re.finditer(r'<node[^>]*>', xml):
@@ -29,6 +33,12 @@ def main() -> int:
             continue
         score = 0
         for needle in needles:
+            if desc_only:
+                if low_desc == needle:
+                    score = max(score, 4)
+                elif low_desc and needle in low_desc:
+                    score = max(score, 3)
+                continue
             if low_text == needle:
                 score = max(score, 4)
             elif low_text and needle in low_text:
