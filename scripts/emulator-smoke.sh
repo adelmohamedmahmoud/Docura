@@ -611,6 +611,29 @@ if tap_node "Browse|تصفّح" tab-browse; then
       sleep 10
       printf '%s\n' "$(dump_ui)" > "$LOGS/ui-folder-done.xml"
       if grep -q "Tes" "$LOGS/ui-folder-done.xml"; then echo "folder created and visible"; else echo "note: the new folder is not visible after Create"; fi
+      # A long press on the folder opens its own menu: rename, colour, delete.
+      FOLDER_COORDS=$(printf '%s' "$(dump_ui)" | python3 "$HELPER" "Test" 2>/dev/null)
+      if [ -n "$FOLDER_COORDS" ]; then
+        adb shell input swipe $FOLDER_COORDS $FOLDER_COORDS 900 >/dev/null 2>&1 || true
+        sleep 8
+        adb shell screencap -p /sdcard/docura-folder-menu.png >/dev/null 2>&1 || true
+        adb pull /sdcard/docura-folder-menu.png "$LOGS/folder-menu.png" >/dev/null 2>&1 || true
+        printf '%s\n' "$(dump_ui)" > "$LOGS/ui-folder-menu.xml"
+        if grep -q "اللون\|Colour" "$LOGS/ui-folder-menu.xml" && grep -q "حذف المجلد\|Delete folder" "$LOGS/ui-folder-menu.xml"; then
+          echo "the folder menu opened with rename, colour and delete"
+          # Pick a tint so the colour row is exercised, then close.
+          tap_node "اللون #AF52DE" folder-tint || true
+          sleep 5
+          adb shell screencap -p /sdcard/docura-folder-tint.png >/dev/null 2>&1 || true
+          adb pull /sdcard/docura-folder-tint.png "$LOGS/folder-tint.png" >/dev/null 2>&1 || true
+          adb shell input keyevent 4 >/dev/null 2>&1 || true
+          sleep 4
+        else
+          echo "note: the folder long press did not open the folder menu; see ui-folder-menu.xml"
+        fi
+      else
+        echo "note: the created folder was not found to long-press"
+      fi
     else
       echo "note: the Create button was not found in the folder sheet"
     fi
