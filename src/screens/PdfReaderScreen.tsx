@@ -88,13 +88,11 @@ export function PdfReaderScreen({
   // The rail and header hide themselves: a reader must never cover the page.
   const toolsOpenRef = useRef(toolsOpen);
   toolsOpenRef.current = toolsOpen;
+  // The chrome never puts itself away. It used to hide two seconds after it appeared, which took
+  // the pen row with it while he was reaching for it and left a page turn with nothing on screen
+  // to say which page he was on. One tap on the page toggles it, and it stays as he left it.
   const scheduleHide = () => {
     if (hideTimer.current) clearTimeout(hideTimer.current);
-    // A pen row the user opened stays put. The chrome used to put itself away two seconds after
-    // it appeared, and it took the floating pen and colour row with it mid-drawing.
-    hideTimer.current = setTimeout(() => {
-      if (!toolsOpenRef.current) setChrome(false);
-    }, 4500);
   };
 
   useEffect(() => {
@@ -105,13 +103,12 @@ export function PdfReaderScreen({
     if (previewNote) setNoteDraft({ page: 0, at: { x: 0.2, y: 0.3 }, text: '' });
   }, [previewNote]);
 
-  useEffect(() => {
-    if (chromeSticky) return undefined;
-    scheduleHide();
-    return () => {
+  useEffect(
+    () => () => {
       if (hideTimer.current) clearTimeout(hideTimer.current);
-    };
-  }, []);
+    },
+    [],
+  );
   const setReaderPage = useReader((s) => s.setCurrentPage);
 
   /**
@@ -413,11 +410,6 @@ export function PdfReaderScreen({
         contentContainerStyle={{ paddingTop: insets.top + 64, paddingBottom: insets.bottom + 96, alignItems: 'center' }}
         showsVerticalScrollIndicator={false}
         scrollEventThrottle={16}
-        onScrollBeginDrag={() => {
-          if (!toolsOpenRef.current) setChrome(false);
-        }}
-        onScrollEndDrag={scheduleHide}
-        onMomentumScrollEnd={scheduleHide}
         onScroll={(event) =>
           handleScroll(
             event.nativeEvent.contentOffset.y,
@@ -720,150 +712,6 @@ export function PdfReaderScreen({
             </View>
           </Glass>
 
-          {/* The pen and colour row, floating over the page and only while it is asked for. */}
-          {toolsOpen ? (
-          <Glass
-            cornerRadius={theme.radius.pill}
-            intensity="panel"
-            style={{
-              position: 'absolute',
-              bottom: insets.bottom + 70,
-              left: theme.spacing.md,
-              right: theme.spacing.md,
-              paddingVertical: theme.spacing.sm,
-            }}
-          >
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{
-                flexDirection: theme.row,
-                alignItems: 'center',
-                paddingHorizontal: theme.spacing.md,
-                gap: theme.spacing.md,
-              }}
-            >
-            <Pressable
-              onPress={() => setPickerOpen(true)}
-              accessibilityLabel={t('picker.title')}
-              style={{
-                width: 24,
-                height: 24,
-                borderRadius: 12,
-                backgroundColor: activeColor,
-                borderWidth: 2,
-                borderColor: theme.colors.textPrimary,
-              }}
-            />
-            {recentColours.slice(0, 3).map((colour) => (
-              <Pressable
-                key={colour}
-                onPress={() => setActiveColor(colour)}
-                accessibilityLabel={colour}
-                style={{
-                  width: 18,
-                  height: 18,
-                  borderRadius: 9,
-                  backgroundColor: colour,
-                  borderWidth: activeColor === colour ? 2 : 0,
-                  borderColor: theme.colors.textPrimary,
-                }}
-              />
-            ))}
-            {(
-              [
-                { key: 'read', icon: 'move' },
-                { key: 'pen', icon: 'pen' },
-                { key: 'note', icon: 'text' },
-                { key: 'signature', icon: 'signature' },
-                { key: 'eraser', icon: 'eraser' },
-              ] as const
-            ).map((entry) => {
-              const selected = tool === entry.key;
-              return (
-                <Pressable
-                  key={entry.key}
-                  onPress={() => setTool(entry.key)}
-                  accessibilityLabel={t(('toolbar.' + entry.key) as any)}
-                  accessibilityState={{ selected }}
-                  style={{
-                    paddingHorizontal: 5,
-                    paddingVertical: 2,
-                    borderRadius: 8,
-                    backgroundColor: selected ? theme.colors.accentSoft : 'transparent',
-                  }}
-                >
-                  <Icon
-                    name={entry.icon}
-                    size={17}
-                    color={selected ? theme.colors.accent : theme.colors.textSecondary}
-                    strokeWidth={2}
-                  />
-                </Pressable>
-              );
-            })}
-            <View style={{ flexDirection: theme.row, alignItems: 'center', gap: 6 }}>
-              {MARK_SIZES.map((size) => (
-                <Pressable
-                  key={size}
-                  onPress={() => setMarkSize(size)}
-                  accessibilityLabel={`size ${size}`}
-                  style={{ width: 22, height: 22, alignItems: 'center', justifyContent: 'center' }}
-                >
-                  <View
-                    style={{
-                      width: 4 + size * 900,
-                      height: 4 + size * 900,
-                      borderRadius: 12,
-                      backgroundColor: markSize === size ? theme.colors.accent : theme.colors.textTertiary,
-                    }}
-                  />
-                </Pressable>
-              ))}
-            </View>
-            <Pressable onPress={() => undoAnnotation(docKey)} accessibilityLabel={t('common.cancel')} style={{ paddingHorizontal: 6 }}>
-              <Icon name="rotate" size={18} color={theme.colors.textPrimary} strokeWidth={2} />
-            </Pressable>
-            <Pressable onPress={() => redoAnnotation(docKey)} accessibilityLabel={t('common.done')} style={{ paddingHorizontal: 6 }}>
-              <Icon name="arrowRight" size={18} color={theme.colors.textPrimary} strokeWidth={2} />
-            </Pressable>
-            </ScrollView>
-          </Glass>
-          ) : null}
-
-          {/* The one control for the pen row: it floats beside the page strip, so the row is
-              always one tap away and the page keeps the full width when it is put away. */}
-          <Glass
-            cornerRadius={theme.radius.pill}
-            intensity="panel"
-            style={{
-              position: 'absolute',
-              bottom: insets.bottom + 74,
-              [theme.isRTL ? 'left' : 'right']: theme.spacing.md,
-              padding: theme.spacing.xs,
-            }}
-          >
-            <Pressable
-              onPress={() => {
-                setToolsOpen((open) => {
-                  if (open) setTool('read');
-                  return !open;
-                });
-              }}
-              accessibilityRole="button"
-              accessibilityLabel={toolsOpen ? t('reader.hideTools') : t('reader.showTools')}
-              accessibilityState={{ expanded: toolsOpen }}
-              style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}
-            >
-              <Icon
-                name={toolsOpen ? 'close' : 'pen'}
-                size={19}
-                color={toolsOpen ? theme.colors.accent : theme.colors.textPrimary}
-                strokeWidth={2}
-              />
-            </Pressable>
-          </Glass>
-
           <Glass
             cornerRadius={theme.radius.lg}
             intensity="panel"
@@ -899,6 +747,152 @@ export function PdfReaderScreen({
           </Glass>
         </>
       ) : null}
+      {/* The pen and colour row and its one control live outside the chrome: once he opens the
+          row it stays until he closes it, whatever the chrome is doing. */}
+        {/* The pen and colour row, floating over the page and only while it is asked for. */}
+        {toolsOpen ? (
+        <Glass
+          cornerRadius={theme.radius.pill}
+          intensity="panel"
+          style={{
+            position: 'absolute',
+            bottom: insets.bottom + 70,
+            left: theme.spacing.md,
+            right: theme.spacing.md,
+            paddingVertical: theme.spacing.sm,
+          }}
+        >
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{
+              flexDirection: theme.row,
+              alignItems: 'center',
+              paddingHorizontal: theme.spacing.md,
+              gap: theme.spacing.md,
+            }}
+          >
+          <Pressable
+            onPress={() => setPickerOpen(true)}
+            accessibilityLabel={t('picker.title')}
+            style={{
+              width: 24,
+              height: 24,
+              borderRadius: 12,
+              backgroundColor: activeColor,
+              borderWidth: 2,
+              borderColor: theme.colors.textPrimary,
+            }}
+          />
+          {recentColours.slice(0, 3).map((colour) => (
+            <Pressable
+              key={colour}
+              onPress={() => setActiveColor(colour)}
+              accessibilityLabel={colour}
+              style={{
+                width: 18,
+                height: 18,
+                borderRadius: 9,
+                backgroundColor: colour,
+                borderWidth: activeColor === colour ? 2 : 0,
+                borderColor: theme.colors.textPrimary,
+              }}
+            />
+          ))}
+          {(
+            [
+              { key: 'read', icon: 'move' },
+              { key: 'pen', icon: 'pen' },
+              { key: 'note', icon: 'text' },
+              { key: 'signature', icon: 'signature' },
+              { key: 'eraser', icon: 'eraser' },
+            ] as const
+          ).map((entry) => {
+            const selected = tool === entry.key;
+            return (
+              <Pressable
+                key={entry.key}
+                onPress={() => setTool(entry.key)}
+                accessibilityLabel={t(('toolbar.' + entry.key) as any)}
+                accessibilityState={{ selected }}
+                style={{
+                  paddingHorizontal: 5,
+                  paddingVertical: 2,
+                  borderRadius: 8,
+                  backgroundColor: selected ? theme.colors.accentSoft : 'transparent',
+                }}
+              >
+                <Icon
+                  name={entry.icon}
+                  size={17}
+                  color={selected ? theme.colors.accent : theme.colors.textSecondary}
+                  strokeWidth={2}
+                />
+              </Pressable>
+            );
+          })}
+          <View style={{ flexDirection: theme.row, alignItems: 'center', gap: 6 }}>
+            {MARK_SIZES.map((size) => (
+              <Pressable
+                key={size}
+                onPress={() => setMarkSize(size)}
+                accessibilityLabel={`size ${size}`}
+                style={{ width: 22, height: 22, alignItems: 'center', justifyContent: 'center' }}
+              >
+                <View
+                  style={{
+                    width: 4 + size * 900,
+                    height: 4 + size * 900,
+                    borderRadius: 12,
+                    backgroundColor: markSize === size ? theme.colors.accent : theme.colors.textTertiary,
+                  }}
+                />
+              </Pressable>
+            ))}
+          </View>
+          <Pressable onPress={() => undoAnnotation(docKey)} accessibilityLabel={t('common.cancel')} style={{ paddingHorizontal: 6 }}>
+            <Icon name="rotate" size={18} color={theme.colors.textPrimary} strokeWidth={2} />
+          </Pressable>
+          <Pressable onPress={() => redoAnnotation(docKey)} accessibilityLabel={t('common.done')} style={{ paddingHorizontal: 6 }}>
+            <Icon name="arrowRight" size={18} color={theme.colors.textPrimary} strokeWidth={2} />
+          </Pressable>
+          </ScrollView>
+        </Glass>
+        ) : null}
+
+        {/* The one control for the pen row: it floats beside the page strip, so the row is
+            always one tap away and the page keeps the full width when it is put away. */}
+        <Glass
+          cornerRadius={theme.radius.pill}
+          intensity="panel"
+          style={{
+            position: 'absolute',
+            bottom: insets.bottom + 74,
+            [theme.isRTL ? 'left' : 'right']: theme.spacing.md,
+            padding: theme.spacing.xs,
+          }}
+        >
+          <Pressable
+            onPress={() => {
+              setToolsOpen((open) => {
+                if (open) setTool('read');
+                return !open;
+              });
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={toolsOpen ? t('reader.hideTools') : t('reader.showTools')}
+            accessibilityState={{ expanded: toolsOpen }}
+            style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }}
+          >
+            <Icon
+              name={toolsOpen ? 'close' : 'pen'}
+              size={19}
+              color={toolsOpen ? theme.colors.accent : theme.colors.textPrimary}
+              strokeWidth={2}
+            />
+          </Pressable>
+        </Glass>
+
 
       {/* The page you are on, on screen whenever the chrome has put itself away. The header says
           it while the header is there; with nothing on screen a page turn was indistinguishable

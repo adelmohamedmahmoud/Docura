@@ -415,28 +415,31 @@ if ! in_app; then
   echo "foreground before the folder step: $(foreground)"
 fi
 
-# reveal_chrome <label>: the reader's chrome hides itself, and a tap toggles it, so a single
-# blind tap can just as easily put the row away. Tap until the pen control is actually on screen.
-reveal_chrome() {
-  local label="$1" xml attempt
-  for attempt in 1 2 3; do
-    xml="$(dump_ui)"
-    printf '%s\n' "$xml" > "$LOGS/ui-$label-$attempt.xml"
-    if printf '%s' "$xml" | grep -q "القلم والألوان\|Pen and colours"; then
-      echo "the reader chrome is on screen"
-      return 0
-    fi
-    adb shell input tap 540 400 >/dev/null 2>&1 || true
-    sleep 4
-  done
-  echo "note: the reader chrome did not come back after three taps; see ui-$label-*.xml"
-  return 1
+# fail_walk <message>: a proof that did not hold stops the walk right here. Letting the walk run on
+# past a failure is what buried the reader defect under ten "not found" notes.
+fail_walk() {
+  echo "::error::$1"
+  adb shell screencap -p /sdcard/docura-failure.png >/dev/null 2>&1 || true
+  adb pull /sdcard/docura-failure.png "$LOGS/failure.png" >/dev/null 2>&1 || true
+  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-failure.xml"
+  adb logcat -d > "$LOGS/logcat.txt" 2>/dev/null || true
+  adb logcat -d -b crash > "$LOGS/logcat-crash.txt" 2>/dev/null || true
+  exit 1
 }
 
-echo "--- reader: open a document"
-# The test PDF is the one with the visible bars, so it is tried first. The tool's own output is the
-# fallback: it is a real document in the library, and a page of text proves the reader rendered a
-# page just as plainly as a bar does.
+shot() {
+  adb shell screencap -p "/sdcard/docura-$1.png" >/dev/null 2>&1 || true
+  adb pull "/sdcard/docura-$1.png" "$LOGS/$1.png" >/dev/null 2>&1 || true
+}
+
+# The page the reader is showing, from the header while the chrome is up or from the page badge
+# while it is away. Both carry the number.
+page_now() {
+  local xml="$1"
+  grep -o 'page [0-9] of [0-9]' "$xml" | head -1
+}
+
+echo "--- proof 1: the reader draws the page he opens"
 READER_DOC=""
 if tap_node "محاضرات" open-doc; then
   READER_DOC=fixture
@@ -444,112 +447,80 @@ elif tap_node "docura-text" open-doc-tool; then
   echo "note: the imported test file was not there; opening the tool's output instead"
   READER_DOC=docura-text
 fi
-if [ -n "$READER_DOC" ]; then
-  sleep 25
-  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-reader.xml"
-  adb shell screencap -p /sdcard/docura-reader.png >/dev/null 2>&1 || true
-  adb pull /sdcard/docura-reader.png "$LOGS/reader.png" >/dev/null 2>&1 || true
-  # A page is rendered lazily, and on a software-emulated CPU the first page can take longer than
-  # the dump above: a second photograph a little later is what says whether it ever arrived.
-  sleep 20
-  adb shell screencap -p /sdcard/docura-reader-late.png >/dev/null 2>&1 || true
-  adb pull /sdcard/docura-reader-late.png "$LOGS/reader-late.png" >/dev/null 2>&1 || true
-  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-reader-late.xml"
-
-  # 1. A horizontal swipe turns the page, one page per swipe. The reader keeps the page number
-  # on screen once its chrome is away, so the dump says which page it landed on.
-  adb shell input swipe 720 900 180 900 260 >/dev/null 2>&1 || true
-  sleep 14
-  adb shell screencap -p /sdcard/docura-swipe.png >/dev/null 2>&1 || true
-  adb pull /sdcard/docura-swipe.png "$LOGS/reader-swipe.png" >/dev/null 2>&1 || true
-  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-reader-swipe.xml"
-  if grep -q "page 2 of 3" "$LOGS/ui-reader-swipe.xml"; then
-    echo "the swipe turned the page: page 2 of 3 is on screen"
-  else
-    echo "note: the page after the swipe is not page 2; see reader-swipe.png and ui-reader-swipe.xml"
-  fi
-
-  # 1b. A second swipe turns one more page, never two: this is what a swipe landing on page three
-  # from page one looked like before the page index was read from the pages' own positions.
-  adb shell input swipe 720 900 180 900 260 >/dev/null 2>&1 || true
-  sleep 14
-  adb shell screencap -p /sdcard/docura-swipe2.png >/dev/null 2>&1 || true
-  adb pull /sdcard/docura-swipe2.png "$LOGS/reader-swipe2.png" >/dev/null 2>&1 || true
-  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-reader-swipe2.xml"
-  if grep -q "page 3 of 3" "$LOGS/ui-reader-swipe2.xml"; then
-    echo "the second swipe turned to page 3 of 3"
-  else
-    echo "note: the second swipe did not land on page 3; see reader-swipe2.png"
-  fi
-  # Back to page one for the drawing step, so a stroke has a page of its own to land on.
-  adb shell input swipe 180 900 720 900 260 >/dev/null 2>&1 || true
-  sleep 6
-  adb shell input swipe 180 900 720 900 260 >/dev/null 2>&1 || true
-  sleep 10
-  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-reader-back1.xml"
-  echo "the reader is back on: $(grep -o 'page [0-9] of 3' "$LOGS/ui-reader-back1.xml" | head -1)"
-
-  # 2. A stroke drawn in pen mode lands under the finger: one diagonal drag from a known point.
-  reveal_chrome chrome-before-pen || true
-  # The pen row floats and starts hidden, so the walk opens it with its own control first.
-  tap_node "القلم والألوان|Pen and colours" tool-open || true
-  sleep 4
-  adb shell screencap -p /sdcard/docura-tools-open.png >/dev/null 2>&1 || true
-  adb pull /sdcard/docura-tools-open.png "$LOGS/reader-tools-open.png" >/dev/null 2>&1 || true
-  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-tool-open.xml"
-  if grep -q "القلم والألوان\|Pen and colours" "$LOGS/ui-tool-open.xml"; then
-    echo "the pen row is open"
-  else
-    echo "note: the pen row did not open; see reader-tools-open.png"
-  fi
-  tap_node "قلم|Pen" tool-pen || true
-  sleep 4
-  adb shell input swipe 300 650 700 1000 900 >/dev/null 2>&1 || true
-  sleep 8
-  adb shell screencap -p /sdcard/docura-stroke.png >/dev/null 2>&1 || true
-  adb pull /sdcard/docura-stroke.png "$LOGS/reader-stroke.png" >/dev/null 2>&1 || true
-  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-reader-stroke.xml"
-  if grep -q "القلم والألوان\|Pen and colours" "$LOGS/ui-reader-stroke.xml"; then
-    echo "the pen row stayed on screen while drawing"
-  else
-    echo "note: the pen row was gone by the time the stroke was drawn"
-  fi
-
-  # 3. Zoom: back to reading, then a double tap. The page is re-rendered at the new density.
-  tap_node "قراءة|Read" tool-read || true
-  sleep 3
-  adb shell input tap 540 700 >/dev/null 2>&1 || true
-  sleep 1
-  adb shell input tap 540 700 >/dev/null 2>&1 || true
-  sleep 14
-  adb shell screencap -p /sdcard/docura-zoom.png >/dev/null 2>&1 || true
-  adb pull /sdcard/docura-zoom.png "$LOGS/reader-zoom.png" >/dev/null 2>&1 || true
-  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-reader-zoom.xml"
-  adb shell input tap 540 900 >/dev/null 2>&1 || true
-  sleep 3
-  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-reader-chrome.xml"
-  if grep -q "بفتح المستند\|تعذر فتح" "$LOGS/ui-reader-chrome.xml"; then
-    echo "note: the reader reported that it could not open the document"
-  else
-    echo "the reader opened the document; the page itself is in reader.png"
-  fi
-  adb shell input keyevent 4 >/dev/null 2>&1 || true
-  sleep 10
-  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-reader-back.xml"
-  # The cover of the card is the page the reader stopped on: page 2 here, whose bar is orange
-  # where page 1's is black, so the screenshot says which page the cover shows.
-  sleep 8
-  adb shell screencap -p /sdcard/docura-covers.png >/dev/null 2>&1 || true
-  adb pull /sdcard/docura-covers.png "$LOGS/library-covers.png" >/dev/null 2>&1 || true
-  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-library-covers.xml"
-  if grep -q "إجراءات سريعة" "$LOGS/ui-reader-back.xml"; then
-    echo "back returned to the home screen"
-  else
-    echo "note: back did not return to the home screen"
-  fi
-else
-  echo "note: the imported document was not on the home screen to open"
+[ -n "$READER_DOC" ] || fail_walk "no document could be opened from the library"
+sleep 25
+shot reader
+printf '%s\n' "$(dump_ui)" > "$LOGS/ui-reader.xml"
+sleep 20
+shot reader-late
+printf '%s\n' "$(dump_ui)" > "$LOGS/ui-reader-late.xml"
+if grep -q 'content-desc="page 1 of 3"' "$LOGS/ui-reader-late.xml"; then
+  fail_walk "the first page never drew: the reader is still showing the empty page box"
 fi
+if [ "$READER_DOC" = "fixture" ] && ! grep -q "من ٣" "$LOGS/ui-reader-late.xml"; then
+  fail_walk "the reader is not reporting a three page document; see ui-reader-late.xml"
+fi
+echo "the first page drew ($(page_now "$LOGS/ui-reader-late.xml"))"
+
+echo "--- proof 2: one swipe turns to page 2, and only page 2"
+adb shell input swipe 720 900 180 900 260 >/dev/null 2>&1 || true
+sleep 14
+shot reader-swipe
+printf '%s\n' "$(dump_ui)" > "$LOGS/ui-reader-swipe.xml"
+if ! grep -q "٢ من ٣\|page 2 of 3" "$LOGS/ui-reader-swipe.xml"; then
+  fail_walk "the swipe did not land on page 2 (reader shows $(page_now "$LOGS/ui-reader-swipe.xml")); see reader-swipe.png"
+fi
+if grep -q 'content-desc="page 2 of 3"' "$LOGS/ui-reader-swipe.xml"; then
+  fail_walk "page 2 is on screen but its bitmap never drew; see reader-swipe.png"
+fi
+echo "the swipe turned to page 2 of 3"
+
+echo "--- proof 3: the chrome is on screen without a tap, and a tap puts it away and back"
+if ! grep -q "من ٣" "$LOGS/ui-reader-swipe.xml"; then
+  echo "note: the chrome was not up after the swipe; tapping the page"
+  adb shell input tap 540 700 >/dev/null 2>&1 || true
+  sleep 4
+  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-reader-chrome.xml"
+  grep -q "من ٣" "$LOGS/ui-reader-chrome.xml" || fail_walk "a tap on the page did not bring the chrome back"
+fi
+adb shell input tap 540 700 >/dev/null 2>&1 || true
+sleep 3
+printf '%s\n' "$(dump_ui)" > "$LOGS/ui-reader-chrome-away.xml"
+shot reader-chrome-away
+grep -q "page 2 of 3" "$LOGS/ui-reader-chrome-away.xml" || fail_walk "with the chrome away the page number is not on screen"
+echo "the chrome toggles with a tap and the page number stays on screen"
+adb shell input tap 540 700 >/dev/null 2>&1 || true
+sleep 3
+printf '%s\n' "$(dump_ui)" > "$LOGS/ui-reader-chrome-back.xml"
+grep -q "من ٣" "$LOGS/ui-reader-chrome-back.xml" || fail_walk "the chrome did not come back on a second tap"
+
+echo "--- proof 4: the pen row opens and stays open"
+if ! tap_node "القلم والألوان|Pen and colours" tool-open; then
+  fail_walk "the pen control was not on screen to open the row"
+fi
+sleep 4
+shot reader-tools-open
+printf '%s\n' "$(dump_ui)" > "$LOGS/ui-tool-open.xml"
+grep -q "قلم\|Pen" "$LOGS/ui-tool-open.xml" || fail_walk "the pen row did not open; see reader-tools-open.png"
+echo "the pen row is open"
+
+echo "--- proof 5: a stroke lands under the finger"
+tap_node "قلم|Pen" tool-pen || fail_walk "the pen tool was not in the row"
+sleep 4
+adb shell input swipe 300 650 700 1000 900 >/dev/null 2>&1 || true
+sleep 10
+shot reader-stroke
+printf '%s\n' "$(dump_ui)" > "$LOGS/ui-reader-stroke.xml"
+grep -q "قلم\|Pen" "$LOGS/ui-reader-stroke.xml" || fail_walk "the pen row closed itself while he was drawing"
+echo "the stroke was drawn with the pen row still on screen; reader-stroke.png says where it landed"
+
+echo "--- proof 6: back to the library, and the card shows the page he stopped on"
+adb shell input keyevent 4 >/dev/null 2>&1 || true
+sleep 12
+shot library-covers
+printf '%s\n' "$(dump_ui)" > "$LOGS/ui-library-covers.xml"
+grep -q "إجراءات سريعة" "$LOGS/ui-library-covers.xml" || fail_walk "back from the reader did not return to the library; see library-covers.png"
+echo "back returned to the library; the card cover is in library-covers.png"
 
 echo "--- tab bar: the floating action adds a document"
 printf '%s\n' "$(dump_ui)" > "$LOGS/ui-tabbar.xml"
@@ -579,22 +550,19 @@ if in_app; then
         printf '%s\n' "$(dump_ui)" > "$LOGS/ui-after-delete.xml"
         adb shell screencap -p /sdcard/docura-after-delete.png >/dev/null 2>&1 || true
         adb pull /sdcard/docura-after-delete.png "$LOGS/after-delete.png" >/dev/null 2>&1 || true
-        if grep -q "محاضرات" "$LOGS/ui-after-delete.xml"; then
-          echo "note: the deleted file is still on the home screen"
-        else
-          echo "the deleted file left the library"
-        fi
+        grep -q "محاضرات" "$LOGS/ui-after-delete.xml" && fail_walk "the deleted file is still on the home screen"
+        echo "the deleted file left the library"
       else
-        echo "note: the delete action was not found in the file menu"
+        fail_walk "the delete action was not found in the file menu"
       fi
     else
-      echo "note: the long press did not open a file menu; see ui-file-menu.xml"
+      fail_walk "the long press did not open a file menu; see ui-file-menu.xml"
     fi
   else
-    echo "note: no file row was found to long-press"
+    fail_walk "no file row was found to long-press"
   fi
 else
-  echo "note: DOCURA is not in front, so the file menu step is skipped"
+  fail_walk "DOCURA is not in front for the file menu step"
 fi
 
 # If the long press above opened the document instead of a menu, the walk is inside the reader and
@@ -615,19 +583,27 @@ if tap_node "Settings|الإعدادات" tab-settings-trash; then
     adb pull /sdcard/docura-trash.png "$LOGS/trash.png" >/dev/null 2>&1 || true
     if grep -q "محاضرات" "$LOGS/ui-trash.xml"; then
       echo "the deleted file is in the trash"
-      tap_node "استرجاع|Restore" trash-restore || true
+      tap_node "استرجاع|Restore" trash-restore || fail_walk "the trash listed the file but offered no restore"
       sleep 8
       printf '%s\n' "$(dump_ui)" > "$LOGS/ui-trash-restored.xml"
+      grep -q "محاضرات" "$LOGS/ui-trash-restored.xml" && fail_walk "the restored file is still listed in the trash"
+      adb shell input keyevent 4 >/dev/null 2>&1 || true
+      sleep 5
+      tap_node "الرئيسية|Home" trash-home >/dev/null 2>&1 || true
+      sleep 8
+      printf '%s\n' "$(dump_ui)" > "$LOGS/ui-after-restore.xml"
+      grep -q "محاضرات" "$LOGS/ui-after-restore.xml" || fail_walk "the restored file is not back in the library"
+      echo "restore put the file back in the library"
     else
-      echo "note: the trash did not list the deleted file; see ui-trash.xml"
+      fail_walk "the trash did not list the deleted file; see ui-trash.xml"
     fi
     adb shell input keyevent 4 >/dev/null 2>&1 || true
     sleep 5
   else
-    echo "note: the trash entry was not on the settings screen"
+    fail_walk "the trash entry was not on the settings screen"
   fi
 else
-  echo "note: the settings tab was not found for the trash step"
+  fail_walk "the settings tab was not found for the trash step"
 fi
 adb logcat -d > "$LOGS/logcat.txt"
 adb logcat -d -b crash > "$LOGS/logcat-crash.txt"
@@ -659,11 +635,8 @@ if tap_node "Browse|تصفّح" tab-browse; then
     adb shell screencap -p /sdcard/docura-folder-keyboard.png >/dev/null 2>&1 || true
     adb pull /sdcard/docura-folder-keyboard.png "$LOGS/folder-keyboard.png" >/dev/null 2>&1 || true
     printf '%s\n' "$(dump_ui)" > "$LOGS/ui-folder-sheet.xml"
-    if grep -q "إنشاء\|Create" "$LOGS/ui-folder-sheet.xml"; then
-      echo "the folder dialog kept its Create button on screen with the keyboard up"
-    else
-      echo "note: the Create button is not in the dump while the keyboard is up; the screenshot says"
-    fi
+    grep -q "إنشاء\|Create" "$LOGS/ui-folder-sheet.xml" || fail_walk "the folder dialog lost its Create button behind the keyboard; see folder-keyboard.png"
+    echo "the folder dialog kept its Create button on screen with the keyboard up"
     if tap_node "Create|إنشاء" folder-create; then
       sleep 10
       printf '%s\n' "$(dump_ui)" > "$LOGS/ui-folder-done.xml"
@@ -686,13 +659,13 @@ if tap_node "Browse|تصفّح" tab-browse; then
           adb shell input keyevent 4 >/dev/null 2>&1 || true
           sleep 4
         else
-          echo "note: the folder long press did not open the folder menu; see ui-folder-menu.xml"
+          fail_walk "the folder long press did not open the folder menu; see ui-folder-menu.xml"
         fi
       else
-        echo "note: the created folder was not found to long-press"
+        fail_walk "the created folder was not found to long-press"
       fi
     else
-      echo "note: the Create button was not found in the folder sheet"
+      fail_walk "the Create button was not found in the folder sheet"
     fi
     adb shell input keyevent 4 >/dev/null 2>&1 || true
   else
