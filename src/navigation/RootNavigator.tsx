@@ -11,6 +11,7 @@ import { FavoritesScreen } from '../screens/FavoritesScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
 import { SearchScreen } from '../screens/SearchScreen';
 import { PdfReaderScreen } from '../screens/PdfReaderScreen';
+import { OfficeScreen } from '../screens/OfficeScreen';
 import { useLibrary } from '../state/libraryStore';
 import { useI18n, useTheme } from '../design/ThemeProvider';
 import { useInsets } from '../design/insets';
@@ -146,6 +147,20 @@ function ReaderRoute({ documentId, onClose }: { documentId: string; onClose: () 
     // t is stable enough here; the document identity is what the open depends on.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [documentId, document?.uri]);
+
+  // Word, PowerPoint and Excel are read by the native Office module, not by the PDF engine.
+  if (document && (document.kind === 'docx' || document.kind === 'pptx' || document.kind === 'xlsx')) {
+    return (
+      <OfficeScreen
+        document={document}
+        initialPage={document.lastPage ?? 0}
+        onClose={onClose}
+        onPageChange={(page) => {
+          void rememberPage(documentId, page).catch(() => undefined);
+        }}
+      />
+    );
+  }
 
   if (source) {
     return (

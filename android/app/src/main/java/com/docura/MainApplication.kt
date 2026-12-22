@@ -39,6 +39,7 @@ class MainApplication : Application(), ReactApplication {
           add(com.docura.pdf.DocuraPdfPackage())
           add(com.docura.scanner.DocuraScannerPackage())
           add(com.docura.toolkit.DocuraToolkitPackage())
+          add(com.docura.office.DocuraOfficePackage())
         }
 
       override fun getJSMainModuleName(): String = "index"
