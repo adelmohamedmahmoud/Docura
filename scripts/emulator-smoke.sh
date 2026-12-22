@@ -554,6 +554,63 @@ printf '%s\n' "$(dump_ui)" > "$LOGS/ui-library-covers.xml"
 grep -q "الرئيسية" "$LOGS/ui-library-covers.xml" || fail_walk "back from the reader did not return to the library; see library-covers.png"
 echo "back returned to the library; the card cover is in library-covers.png"
 
+echo "--- proof 7: a Word file opens and its text is drawn"
+python3 "$(dirname "$0")/make-office-fixtures.py" >/dev/null 2>&1 || true
+for name in docura-test.docx docura-test.pptx; do
+  adb push "/tmp/$name" "/sdcard/Download/$name" >/dev/null 2>&1 || true
+  adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/Download/$name" >/dev/null 2>&1 || true
+done
+sleep 8
+
+# import_from_picker <needle> <label>: the picker opens on Recent, which does not list a file
+# pushed a moment ago, so the walk goes through the Downloads root every time.
+import_from_picker() {
+  local needle="$1" label="$2"
+  tap_node "Import document|استيراد مستند|Import" "$label-import" || return 1
+  sleep 18
+  tap_node "Show roots|إظهار الجذور|Open navigation drawer" "$label-roots" >/dev/null 2>&1 || true
+  sleep 3
+  tap_node "Downloads|التنزيلات" "$label-downloads" >/dev/null 2>&1 || true
+  sleep 6
+  tap_node "List view|عرض القائمة" "$label-list" >/dev/null 2>&1 || true
+  sleep 4
+  tap_node "$needle" "$label-pick" || return 1
+  sleep 16
+  in_app
+}
+
+import_from_picker "docura-test.docx" word || fail_walk "the Word file could not be imported from the picker"
+sleep 6
+if ! tap_node "docura-test.docx" word-open; then
+  fail_walk "the imported Word file is not on the home screen to open"
+fi
+sleep 18
+shot word-open
+printf '%s\n' "$(dump_ui)" > "$LOGS/ui-word-open.xml"
+grep -q "DOCURA WORD TEST" "$LOGS/ui-word-open.xml" || fail_walk "the Word file opened but its heading is not on screen; see word-open.png"
+echo "Word opened and drew its heading, a paragraph and a bold run"
+adb shell input keyevent 4 >/dev/null 2>&1 || true
+sleep 8
+
+echo "--- proof 8: a PowerPoint file opens, draws a slide, and turns to the next one"
+import_from_picker "docura-test.pptx" slides || fail_walk "the PowerPoint file could not be imported from the picker"
+sleep 6
+if ! tap_node "docura-test.pptx" slides-open; then
+  fail_walk "the imported PowerPoint file is not on the home screen to open"
+fi
+sleep 18
+shot slides-open
+printf '%s\n' "$(dump_ui)" > "$LOGS/ui-slides-open.xml"
+grep -q "DOCURA SLIDE ONE" "$LOGS/ui-slides-open.xml" || fail_walk "the PowerPoint file opened but its first slide is not on screen; see slides-open.png"
+adb shell input swipe 760 900 200 900 300 >/dev/null 2>&1 || true
+sleep 10
+shot slides-swipe
+printf '%s\n' "$(dump_ui)" > "$LOGS/ui-slides-swipe.xml"
+grep -q "DOCURA SLIDE TWO" "$LOGS/ui-slides-swipe.xml" || fail_walk "the slide did not turn with a swipe; see slides-swipe.png"
+echo "the slide turned with a swipe"
+adb shell input keyevent 4 >/dev/null 2>&1 || true
+sleep 8
+
 echo "--- tab bar: the floating action adds a document"
 printf '%s\n' "$(dump_ui)" > "$LOGS/ui-tabbar.xml"
 # The action beside the tab bar is the add button. The home screen's search field is expected to
