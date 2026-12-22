@@ -97,8 +97,10 @@ def main() -> int:
              (EV_ABS, ABS_MT_SLOT, 1), (EV_ABS, ABS_MT_POSITION_X, int(cx + half)))
         syn()
 
-    emit((EV_ABS, ABS_MT_SLOT, 0), (EV_ABS, ABS_MT_TRACKING_ID, "0xffffffff"))
-    emit((EV_ABS, ABS_MT_SLOT, 1), (EV_ABS, ABS_MT_TRACKING_ID, "0xffffffff"))
+    # -1 lifts a slot. sendevent parses decimal, so a hex value would arrive as zero and leave
+    # the finger down.
+    emit((EV_ABS, ABS_MT_SLOT, 0), (EV_ABS, ABS_MT_TRACKING_ID, -1))
+    emit((EV_ABS, ABS_MT_SLOT, 1), (EV_ABS, ABS_MT_TRACKING_ID, -1))
     emit((EV_KEY, BTN_TOUCH, 0))
     syn()
 

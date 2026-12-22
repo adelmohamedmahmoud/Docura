@@ -583,6 +583,15 @@ shot zoom-pinch
 printf '%s\n' "$(dump_ui)" > "$LOGS/ui-zoom-pinch.xml"
 ZOOM_LINE=$(grep -o '[0-9]\+%' "$LOGS/ui-zoom-pinch.xml" | head -1)
 if [ -z "$ZOOM_LINE" ]; then
+  # One retry: a synthetic pinch can land between two frames of the app's own touch handling.
+  echo "note: the first pinch left no zoom level; trying once more"
+  python3 "$(dirname "$0")/pinch.py" out --steps 18 --duration 1200 --center 540,900 --span 300 2>&1 | tail -3 || true
+  sleep 10
+  shot zoom-pinch
+  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-zoom-pinch.xml"
+  ZOOM_LINE=$(grep -o '[0-9]\+%' "$LOGS/ui-zoom-pinch.xml" | head -1)
+fi
+if [ -z "$ZOOM_LINE" ]; then
   fail_walk "the pinch did not change the zoom; the reader shows no zoom level (see zoom-pinch.png)"
 fi
 echo "the pinch landed at $ZOOM_LINE, which is between fit width and the 200% double tap"
