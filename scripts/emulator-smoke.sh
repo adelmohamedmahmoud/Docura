@@ -44,6 +44,31 @@ in_app() { foreground | grep -q 'com.docura/'; }
 
 alive() { [ -n "$(adb shell pidof "$PKG" | tr -d '\r')" ]; }
 
+# fail_walk <message>: a proof that did not hold stops the walk right here. Letting the walk run on
+# past a failure is what buried the reader defect under ten "not found" notes.
+fail_walk() {
+  echo "::error::$1"
+  adb shell screencap -p /sdcard/docura-failure.png >/dev/null 2>&1 || true
+  adb pull /sdcard/docura-failure.png "$LOGS/failure.png" >/dev/null 2>&1 || true
+  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-failure.xml"
+  adb logcat -d > "$LOGS/logcat.txt" 2>/dev/null || true
+  adb logcat -d -b crash > "$LOGS/logcat-crash.txt" 2>/dev/null || true
+  exit 1
+}
+
+shot() {
+  adb shell screencap -p "/sdcard/docura-$1.png" >/dev/null 2>&1 || true
+  adb pull "/sdcard/docura-$1.png" "$LOGS/$1.png" >/dev/null 2>&1 || true
+}
+
+# The page the reader is showing, from the header while the chrome is up or from the page badge
+# while it is away. Both carry the number.
+page_now() {
+  local xml="$1"
+  grep -o 'page [0-9] of [0-9]' "$xml" | head -1
+}
+
+
 # tap_node <needle|other> <label>: tap the best-matching node, retrying while the screen is
 # still settling and dismissing the "System UI isn't responding" dialog that a slow emulator
 # throws over the app. Prints what it found so the log shows the decision.
@@ -338,6 +363,16 @@ else
   # from there; if a tap still leaves the picker in front, try again from a fresh dump.
   if ! in_app; then
     printf '%s\n' "$(dump_ui)" > "$LOGS/ui-picker.xml"
+    # Recent did not list the pushed file even though MediaStore had indexed it. The Downloads
+    # root lists the directory itself, so open the drawer and go there first.
+    if ! grep -q "محاضرات" "$LOGS/ui-picker.xml"; then
+      tap_node "Show roots|إظهار الجذور|Open navigation drawer" picker-roots >/dev/null 2>&1 || true
+      sleep 4
+      if tap_node "Downloads|التنزيلات" picker-downloads; then
+        sleep 8
+        printf '%s\n' "$(dump_ui)" > "$LOGS/ui-picker-downloads.xml"
+      fi
+    fi
     if tap_node "List view|عرض القائمة" pick-list; then
       sleep 8
       printf '%s\n' "$(dump_ui)" > "$LOGS/ui-picker-list.xml"
@@ -396,11 +431,11 @@ else
     exit 1
   fi
   if ! in_app; then
-    echo "note: the walk never got back to DOCURA, so the import is UNVERIFIED (the picker still held the screen)"
+    fail_walk "the picker never returned the imported document; see ui-picker*.xml"
   elif grep -q "محاضرات" "$LOGS/ui-after-import.xml"; then
     echo "imported: the Arabic-named test PDF is on the home screen"
   else
-    echo "note: DOCURA is in front but the test PDF is not on the home screen after the import"
+    fail_walk "DOCURA is in front but the test PDF is not in the library after the import"
   fi
 fi
 
@@ -414,30 +449,6 @@ if ! in_app; then
   done
   echo "foreground before the folder step: $(foreground)"
 fi
-
-# fail_walk <message>: a proof that did not hold stops the walk right here. Letting the walk run on
-# past a failure is what buried the reader defect under ten "not found" notes.
-fail_walk() {
-  echo "::error::$1"
-  adb shell screencap -p /sdcard/docura-failure.png >/dev/null 2>&1 || true
-  adb pull /sdcard/docura-failure.png "$LOGS/failure.png" >/dev/null 2>&1 || true
-  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-failure.xml"
-  adb logcat -d > "$LOGS/logcat.txt" 2>/dev/null || true
-  adb logcat -d -b crash > "$LOGS/logcat-crash.txt" 2>/dev/null || true
-  exit 1
-}
-
-shot() {
-  adb shell screencap -p "/sdcard/docura-$1.png" >/dev/null 2>&1 || true
-  adb pull "/sdcard/docura-$1.png" "$LOGS/$1.png" >/dev/null 2>&1 || true
-}
-
-# The page the reader is showing, from the header while the chrome is up or from the page badge
-# while it is away. Both carry the number.
-page_now() {
-  local xml="$1"
-  grep -o 'page [0-9] of [0-9]' "$xml" | head -1
-}
 
 # open_document <needle> <label>: tap the card and make sure the document opened. A tap that lands
 # as a long press opens the file menu instead, so a menu on screen is dismissed and the tap tried
