@@ -880,14 +880,31 @@ sleep 6
 
 # Whatever the Office section left on screen, the trash proof needs the home screen with the card on
 # it: a sheet or the reader in front is why the long press had nothing to press last time.
+ensure_app() {
+  if ! in_app; then
+    echo "note: DOCURA was not in front; bringing it back"
+    adb shell am start -n com.docura/.MainActivity >/dev/null 2>&1 || true
+    sleep 8
+  fi
+}
+
 go_home() {
-  local attempt
+  local attempt xml
+  ensure_app
   for attempt in 1 2 3; do
-    if dump_ui | grep -q "إجراءات سريعة"; then return 0; fi
-    if dump_ui | grep -q "الرئيسية"; then
+    xml="$(dump_ui)"
+    # A failed dump is not an empty screen. Pressing Back on a guess is exactly how the app got
+    # closed here once: the next taps landed on the launcher and opened another app entirely.
+    if ! printf '%s' "$xml" | grep -q '<hierarchy'; then
+      sleep 4
+      continue
+    fi
+    if printf '%s' "$xml" | grep -q "إجراءات سريعة"; then return 0; fi
+    if printf '%s' "$xml" | grep -q "الرئيسية"; then
       tap_node "الرئيسية|Home" go-home-tab >/dev/null 2>&1 || true
-    else
-      adb shell input keyevent 4 >/dev/null 2>&1 || true
+    elif printf '%s' "$xml" | grep -q "إغلاق"; then
+      # Inside the reader or the office viewer: use its own close control, never a blind Back.
+      tap_node "إغلاق|Close" go-home-close >/dev/null 2>&1 || true
     fi
     sleep 6
   done
@@ -1001,7 +1018,8 @@ fi
 
 go_home
 echo "--- folders: create one from the browse tab"
-if tap_node "Browse|تصفّح" tab-browse; then
+ensure_app
+if tap_node "تصفّح|Browse" tab-browse; then
   sleep 10
   if tap_node "New folder|مجلد جديد" new-folder; then
     sleep 8
