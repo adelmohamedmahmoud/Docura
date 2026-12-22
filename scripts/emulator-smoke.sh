@@ -801,7 +801,7 @@ import_from_picker "docura-word.docx" word || fail_walk "the Word file could not
 sleep 6
 # The home card carries the full file name in its content-desc and the name without the extension as
 # its text, so both are given.
-if ! tap_node "desc:docura-word.docx|desc:docura-word" word-open; then
+if ! open_document "desc:docura-word.docx|desc:docura-word" word-open; then
   fail_walk "the imported Word file is not on the home screen to open"
 fi
 sleep 18
@@ -819,7 +819,7 @@ echo "--- proof 8: a PowerPoint file opens, draws a slide, and turns to the next
 push_fixture docura-slides.pptx
 import_from_picker "docura-slides.pptx" slides || fail_walk "the PowerPoint file could not be imported from the picker"
 sleep 6
-if ! tap_node "desc:docura-slides.pptx|desc:docura-slides" slides-open; then
+if ! open_document "desc:docura-slides.pptx|desc:docura-slides" slides-open; then
   fail_walk "the imported PowerPoint file is not on the home screen to open"
 fi
 sleep 18
@@ -840,7 +840,7 @@ printf 'this is not a zip file at all' > /tmp/docura-damaged.docx
 push_fixture docura-damaged.docx
 import_from_picker "docura-damaged.docx" broken || fail_walk "the damaged file could not be imported to test the refusal"
 sleep 6
-if ! tap_node "desc:docura-damaged.docx|desc:docura-damaged" broken-open; then
+if ! open_document "desc:docura-damaged.docx|desc:docura-damaged" broken-open; then
   fail_walk "the damaged file is not on the home screen to open"
 fi
 sleep 14
@@ -855,6 +855,23 @@ sleep 6
 }
 
 ( office_proofs ) || echo "note: the Office proofs stopped early; the walk carries on to the trash and folders"
+
+# Whatever the Office section left on screen, the trash proof needs the home screen with the card on
+# it: a sheet or the reader in front is why the long press had nothing to press last time.
+go_home() {
+  local attempt
+  for attempt in 1 2 3; do
+    if dump_ui | grep -q "إجراءات سريعة"; then return 0; fi
+    if dump_ui | grep -q "الرئيسية"; then
+      tap_node "الرئيسية|Home" go-home-tab >/dev/null 2>&1 || true
+    else
+      adb shell input keyevent 4 >/dev/null 2>&1 || true
+    fi
+    sleep 6
+  done
+  return 0
+}
+go_home
 echo "--- tab bar: the floating action adds a document"
 printf '%s\n' "$(dump_ui)" > "$LOGS/ui-tabbar.xml"
 # The action beside the tab bar is the add button. The home screen's search field is expected to
