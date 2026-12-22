@@ -577,6 +577,8 @@ echo "--- proof 5c: a pinch lands between two zoom levels"
 # gesture. The row's own read button puts the pen away.
 tap_node "desc:قراءة|desc:Read" tool-read >/dev/null 2>&1 || true
 sleep 4
+# What the touchscreen device looks like, so a pinch that does nothing can be explained later.
+adb shell getevent -pl 2>/dev/null > "$LOGS/pinch-device.txt" || true
 python3 "$(dirname "$0")/pinch.py" out --steps 14 --duration 900 --center 540,900 --span 240 2>&1 | tail -3 || true
 sleep 10
 shot zoom-pinch
