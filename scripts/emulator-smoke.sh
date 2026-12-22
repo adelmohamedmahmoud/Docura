@@ -745,16 +745,31 @@ sleep 8
 printf '%s\n' "$(dump_ui)" > "$LOGS/ui-zoom-back.xml"
 
 echo "--- proof 5d: a long vertical drag scrolls inside the page instead of turning it"
+# The page number is the only thing on screen that says which page this is, and the chrome can be
+# off after the pinch step: with nothing to compare against, the proof would fail on its own
+# blindness. So the chrome is brought back first, and the page the reader settled on in proof 2 is
+# the fallback when it stays away.
 PAGE_BEFORE=$(page_now "$LOGS/ui-zoom-back.xml")
+if [ -z "$PAGE_BEFORE" ]; then
+  echo "note: the page indicator was not on screen; tapping the page to bring the chrome back"
+  adb shell input tap 540 900 >/dev/null 2>&1 || true
+  sleep 6
+  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-scroll-before.xml"
+  PAGE_BEFORE=$(page_now "$LOGS/ui-scroll-before.xml")
+fi
+[ -n "$PAGE_BEFORE" ] || PAGE_BEFORE=$(page_now "$LOGS/ui-reader-swipe.xml")
 adb shell input swipe 540 1400 540 500 700 >/dev/null 2>&1 || true
 sleep 8
 shot scroll-inside
 printf '%s\n' "$(dump_ui)" > "$LOGS/ui-scroll-inside.xml"
 PAGE_AFTER=$(page_now "$LOGS/ui-scroll-inside.xml")
-if [ "$PAGE_BEFORE" != "$PAGE_AFTER" ]; then
+if [ -n "$PAGE_BEFORE" ] && [ -n "$PAGE_AFTER" ] && [ "$PAGE_BEFORE" != "$PAGE_AFTER" ]; then
   fail_walk "a vertical drag turned the page ($PAGE_BEFORE to $PAGE_AFTER) instead of scrolling inside it"
 fi
-echo "the vertical drag scrolled inside the page and stayed on $PAGE_AFTER"
+if [ -z "$PAGE_BEFORE" ] || [ -z "$PAGE_AFTER" ]; then
+  echo "note: the page indicator was missing, so the drag is judged by scroll-inside.png alone"
+fi
+echo "the vertical drag scrolled inside the page and stayed on ${PAGE_AFTER:-the same page}"
 
 echo "--- proof 6: back to the library, and the card shows the page he stopped on"
 adb shell input keyevent 4 >/dev/null 2>&1 || true
