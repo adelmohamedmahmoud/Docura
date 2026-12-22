@@ -349,8 +349,17 @@ sleep 8
 # the Downloads root; the rows there need the list view; and the picker is opened for several files
 # at once, so the row may only be selected and a confirmation is what returns to the app. All of
 # that is here once, for every file the walk imports.
+# import_from_picker <needle> <label>: the picker opens on Recent, which does not list a file pushed
+# a moment ago, so the walk goes through the Downloads root every time.
+#
+# A tap on a row does not reliably register in DocumentsUI on this image: the earlier runs show the
+# row highlighted in the dump and the picker still on screen after three taps, and then the same row
+# opening as soon as Enter was pressed. So the walk taps once and then presses Enter on the focused
+# row, and it checks the app came back to the front after every step instead of assuming the tap
+# worked. Each import pushes exactly one Office file to Downloads beforehand, so any route that opens
+# the focused row opens the intended one.
 import_from_picker() {
-  local needle="$1" label="$2" attempt picked=""
+  local needle="$1" label="$2" attempt
   tap_node "Import document|استيراد مستند|Import" "$label-import" || return 1
   sleep 22
   printf '%s\n' "$(dump_ui)" > "$LOGS/ui-$label-picker.xml"
@@ -362,23 +371,38 @@ import_from_picker() {
   fi
   tap_node "List view|عرض القائمة" "$label-list" >/dev/null 2>&1 || true
   sleep 4
+
+  tap_node "$needle" "$label-pick" >/dev/null 2>&1 || true
+  sleep 10
+  in_app && return 0
+  echo "the tap did not choose the file; pressing Enter on the focused row"
+  adb shell input keyevent 66 >/dev/null 2>&1 || true
+  sleep 8
+  in_app && return 0
+  adb shell input keyevent 20 >/dev/null 2>&1 || true
+  sleep 2
+  adb shell input keyevent 66 >/dev/null 2>&1 || true
+  sleep 10
+  in_app && return 0
+  echo "Enter did not choose it either; looking for a confirmation button"
+  tap_node "Open|فتح|Select|تحديد|Add|إضافة|Done|تم" "$label-confirm" >/dev/null 2>&1 || true
+  sleep 10
+  in_app && return 0
+  echo "no confirmation returned it; searching the picker for the file name"
+  tap_node "desc:Search|Search|بحث" "$label-search" >/dev/null 2>&1 || true
+  sleep 5
+  adb shell input text "$needle" >/dev/null 2>&1 || true
+  sleep 8
+  adb shell input keyevent 66 >/dev/null 2>&1 || true
+  sleep 10
+  in_app && return 0
+
   for attempt in 1 2 3; do
-    if tap_node "$needle" "$label-pick"; then picked=1; else picked=""; fi
-    sleep 14
-    in_app && return 0
-  done
-  if [ -n "$picked" ]; then
-    echo "the picker still holds the screen; confirming the selection"
-    tap_node "Open|فتح|Select|تحديد|Add|إضافة|Done|تم" "$label-confirm" || adb shell input keyevent 66
-    sleep 14
-    in_app && return 0
-    echo "confirmation did not return; trying the keyboard path"
-    adb shell input keyevent 20 >/dev/null 2>&1 || true
+    printf '%s\n' "$(dump_ui)" > "$LOGS/ui-$label-picker-fail.xml"
+    adb shell screencap -p "/sdcard/docura-$label-picker.png" >/dev/null 2>&1 || true
+    adb pull "/sdcard/docura-$label-picker.png" "$LOGS/$label-picker.png" >/dev/null 2>&1 || true
     sleep 3
-    adb shell input keyevent 66 >/dev/null 2>&1 || true
-    sleep 14
-    in_app && return 0
-  fi
+  done
   return 1
 }
 
@@ -673,17 +697,23 @@ echo "back returned to the library; the card cover is in library-covers.png"
 
 echo "--- proof 7: a Word file opens and its text is drawn"
 python3 "$(dirname "$0")/make-office-fixtures.py" >/dev/null 2>&1 || true
-for name in docura-test.docx docura-test.pptx; do
-  adb push "/tmp/$name" "/sdcard/Download/$name" >/dev/null 2>&1 || true
-  adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/Download/$name" >/dev/null 2>&1 || true
-done
-sleep 8
+
+# One Office file in Downloads at a time: the picker's own order decides which row has focus, so a
+# second file sitting next to it is how the walk imported the PowerPoint when it asked for the Word.
+push_fixture() {
+  adb push "/tmp/$1" "/sdcard/Download/$1" >/dev/null 2>&1 || true
+  adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/Download/$1" >/dev/null 2>&1 || true
+  sleep 6
+}
 
 # import_from_picker <needle> <label>: the picker opens on Recent, which does not list a file
 # pushed a moment ago, so the walk goes through the Downloads root every time.
-import_from_picker "docura-test.docx" word || fail_walk "the Word file could not be imported from the picker"
+push_fixture docura-word.docx
+import_from_picker "docura-word.docx" word || fail_walk "the Word file could not be imported from the picker"
 sleep 6
-if ! tap_node "docura-test.docx" word-open; then
+# The home card carries the full file name in its content-desc and the name without the extension as
+# its text, so both are given.
+if ! tap_node "desc:docura-word.docx|desc:docura-word" word-open; then
   fail_walk "the imported Word file is not on the home screen to open"
 fi
 sleep 18
@@ -698,9 +728,10 @@ adb shell input keyevent 4 >/dev/null 2>&1 || true
 sleep 8
 
 echo "--- proof 8: a PowerPoint file opens, draws a slide, and turns to the next one"
-import_from_picker "docura-test.pptx" slides || fail_walk "the PowerPoint file could not be imported from the picker"
+push_fixture docura-slides.pptx
+import_from_picker "docura-slides.pptx" slides || fail_walk "the PowerPoint file could not be imported from the picker"
 sleep 6
-if ! tap_node "docura-test.pptx" slides-open; then
+if ! tap_node "desc:docura-slides.pptx|desc:docura-slides" slides-open; then
   fail_walk "the imported PowerPoint file is not on the home screen to open"
 fi
 sleep 18
@@ -717,13 +748,11 @@ adb shell input keyevent 4 >/dev/null 2>&1 || true
 sleep 8
 
 echo "--- proof 9: a damaged Office file is refused with a message, not a crash"
-printf 'this is not a zip file at all' > /tmp/docura-broken.docx
-adb push /tmp/docura-broken.docx "/sdcard/Download/docura-broken.docx" >/dev/null 2>&1 || true
-adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/Download/docura-broken.docx" >/dev/null 2>&1 || true
+printf 'this is not a zip file at all' > /tmp/docura-damaged.docx
+push_fixture docura-damaged.docx
+import_from_picker "docura-damaged.docx" broken || fail_walk "the damaged file could not be imported to test the refusal"
 sleep 6
-import_from_picker "docura-broken.docx" broken || fail_walk "the damaged file could not be imported to test the refusal"
-sleep 6
-if ! tap_node "docura-broken.docx" broken-open; then
+if ! tap_node "desc:docura-damaged.docx|desc:docura-damaged" broken-open; then
   fail_walk "the damaged file is not on the home screen to open"
 fi
 sleep 14

@@ -173,6 +173,6 @@ def write_pptx(path: str) -> None:
 
 
 if __name__ == "__main__":
-    write_docx("/tmp/docura-test.docx")
-    write_pptx("/tmp/docura-test.pptx")
-    print("wrote /tmp/docura-test.docx and /tmp/docura-test.pptx")
+    write_docx("/tmp/docura-word.docx")
+    write_pptx("/tmp/docura-slides.pptx")
+    print("wrote /tmp/docura-word.docx and /tmp/docura-slides.pptx")
