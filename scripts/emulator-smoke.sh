@@ -516,7 +516,7 @@ printf '%s\n' "$(dump_ui)" > "$LOGS/ui-reader-chrome-back.xml"
 grep -q "من ٣" "$LOGS/ui-reader-chrome-back.xml" || fail_walk "the chrome did not come back on a second tap"
 
 echo "--- proof 4: the pen row opens and stays open"
-if ! tap_node "القلم والألوان|Pen and colours" tool-open; then
+if ! tap_node "desc:القلم والألوان|desc:Pen and colours" tool-open; then
   fail_walk "the pen control was not on screen to open the row"
 fi
 sleep 4
@@ -526,7 +526,7 @@ grep -q "قلم\|Pen" "$LOGS/ui-tool-open.xml" || fail_walk "the pen row did not
 echo "the pen row is open"
 
 echo "--- proof 5: a stroke lands under the finger"
-tap_node "قلم|Pen" tool-pen || fail_walk "the pen tool was not in the row"
+tap_node "desc:قلم|desc:Pen" tool-pen || fail_walk "the pen tool was not in the row"
 sleep 4
 adb shell input swipe 300 650 700 1000 900 >/dev/null 2>&1 || true
 sleep 10
