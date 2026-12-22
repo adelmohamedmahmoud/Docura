@@ -519,7 +519,7 @@ export function PdfReaderScreen({
                   return null;
                 }
 
-                if (activeKind === 'ink') {
+                if (tool === 'pen' || activeKind === 'ink') {
                   if (value.path.length > 1) {
                     addAnnotation(docKey, {
                       id: `an-${Date.now()}`,
@@ -667,7 +667,7 @@ export function PdfReaderScreen({
                   />
                 ) : null}
 
-                {drag && drag.page === index && tool === 'pen' && activeKind !== 'ink' ? (
+                {drag && drag.page === index && activeKind !== 'ink' && tool !== 'pen' ? (
                   <View
                     pointerEvents="none"
                     style={{

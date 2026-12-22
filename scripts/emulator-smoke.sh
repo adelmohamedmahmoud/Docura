@@ -551,7 +551,7 @@ adb shell input keyevent 4 >/dev/null 2>&1 || true
 sleep 12
 shot library-covers
 printf '%s\n' "$(dump_ui)" > "$LOGS/ui-library-covers.xml"
-grep -q "إجراءات سريعة" "$LOGS/ui-library-covers.xml" || fail_walk "back from the reader did not return to the library; see library-covers.png"
+grep -q "الرئيسية" "$LOGS/ui-library-covers.xml" || fail_walk "back from the reader did not return to the library; see library-covers.png"
 echo "back returned to the library; the card cover is in library-covers.png"
 
 echo "--- tab bar: the floating action adds a document"
@@ -599,7 +599,9 @@ fi
 
 # If the long press above opened the document instead of a menu, the walk is inside the reader and
 # every later step would fail for that reason alone. Come back to the home screen first.
-if ! dump_ui | grep -q "إجراءات سريعة"; then
+# The tab bar is the marker, not the quick actions: the quick actions disappear when the library
+# is empty, which is exactly the state right after a delete.
+if ! dump_ui | grep -q "الرئيسية"; then
   echo "note: not on the home screen after the file menu step; pressing back once"
   adb shell input keyevent 4 >/dev/null 2>&1 || true
   sleep 8
