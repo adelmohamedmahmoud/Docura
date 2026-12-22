@@ -579,6 +579,11 @@ tap_node "desc:قراءة|desc:Read" tool-read >/dev/null 2>&1 || true
 sleep 4
 # What the touchscreen device looks like, so a pinch that does nothing can be explained later.
 adb shell getevent -pl 2>/dev/null > "$LOGS/pinch-device.txt" || true
+# Two fingers cannot be injected without writing to /dev/input, and the shell user is refused
+# that on a release build. The emulator image is userdebug, so take root for the gesture.
+adb root >/dev/null 2>&1 || true
+sleep 3
+adb wait-for-device || true
 python3 "$(dirname "$0")/pinch.py" out --steps 14 --duration 900 --center 540,900 --span 240 2>&1 | tail -3 || true
 sleep 10
 shot zoom-pinch

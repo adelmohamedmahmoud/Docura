@@ -108,12 +108,18 @@ def main() -> int:
     # gesture and not a single jump.
     pause = duration / 1000.0 / steps
     inner = f"; sleep {pause:.3f}; ".join(events)
-    command = f"adb shell '{inner}'"
+
+    # /dev/input is not writable by the shell user on a release Android build, and the emulator
+    # runs a userdebug image where root is available. Ask for it rather than give up on the
+    # gesture: without root there is no way to inject two fingers at once.
+    as_root = "uid=0" not in shell("adb shell id")
+    command = f"adb shell su 0 sh -c '{inner}'" if as_root else f"adb shell '{inner}'"
     result = subprocess.run(command, shell=True, capture_output=True, text=True)
     if result.returncode != 0:
         print(result.stderr or result.stdout, file=sys.stderr)
         return result.returncode
-    print(f"pinch {direction} on {device}: span {int(start)} to {int(end)} around {cx},{cy}")
+    mode = "as root" if as_root else "as shell"
+    print(f"pinch {direction} on {device} {mode}: span {int(start)} to {int(end)} around {cx},{cy}")
     return 0
 
 
