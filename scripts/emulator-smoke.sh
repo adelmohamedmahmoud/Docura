@@ -1019,6 +1019,56 @@ if ! in_app; then
   echo "foreground before settings: $(foreground)"
 fi
 
+# Screen recording is the only way to see a spring. A still lands after the animation has settled,
+# and screencap on this emulator takes about a second, which is longer than the whole arrival. The
+# walk records the moment on the device, pulls the video, and the frames are taken from it.
+record_while() {
+  local name="$1" secs="$2"
+  shift 2
+  adb shell rm -f "/sdcard/docura-$name.mp4" >/dev/null 2>&1 || true
+  adb shell screenrecord --time-limit "$secs" --bit-rate 4000000 --size 540x960 "/sdcard/docura-$name.mp4" >/dev/null 2>&1 &
+  local rec=$!
+  sleep 3
+  "$@" >/dev/null 2>&1 || true
+  wait $rec 2>/dev/null || true
+  adb pull "/sdcard/docura-$name.mp4" "$LOGS/$name.mp4" >/dev/null 2>&1 || true
+  if [ -s "$LOGS/$name.mp4" ]; then
+    echo "recorded $name.mp4 ($(wc -c < "$LOGS/$name.mp4") bytes)"
+  else
+    echo "note: screenrecord produced nothing for $name"
+  fi
+}
+
+echo "--- liquid glass: the selected tab's pill slides rather than appearing"
+if tap_node "Browse|تصفّح" glass-browse-tab >/dev/null 2>&1; then
+  sleep 2
+  record_while tab-slide 7 tap_node "Home|الرئيسية" glass-home-tab
+  sleep 2
+  record_while tab-slide-back 7 tap_node "Browse|تصفّح" glass-browse-again
+  sleep 2
+  shot glass-tabbar
+  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-glass-tabbar.xml"
+  echo "the tab bar stills and the two recordings are glass-tabbar.png, tab-slide.mp4 and tab-slide-back.mp4"
+else
+  echo "note: the Browse tab was not found for the glass proof"
+fi
+
+echo "--- liquid glass: a sheet springs up over the library"
+if tap_node "New folder|مجلد جديد" glass-new-folder >/dev/null 2>&1; then
+  sleep 8
+  shot glass-sheet
+  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-glass-sheet.xml"
+  adb shell input keyevent 4 >/dev/null 2>&1 || true
+  sleep 4
+  record_while sheet-arrive 8 tap_node "New folder|مجلد جديد" glass-new-folder-2
+  sleep 4
+  adb shell input keyevent 4 >/dev/null 2>&1 || true
+  sleep 4
+  echo "the sheet still is glass-sheet.png and the arrival is sheet-arrive.mp4"
+else
+  echo "note: the New folder chip was not found for the sheet proof"
+fi
+
 echo "--- settings: open it and check the tab bar does not cover the last row"
 if tap_node "Settings|الإعدادات" tab-settings; then
   sleep 10

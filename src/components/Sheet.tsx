@@ -1,7 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Animated, Easing, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { useI18n, useTheme } from '../design/ThemeProvider';
 import { useInsets } from '../design/insets';
+import { SPRINGS, springTo, useReduceMotion } from '../design/motion';
+import { Glass } from './Glass';
 import { Text } from './Text';
 
 /**
@@ -60,24 +62,38 @@ export function Sheet({ title, subtitle, children, onCancel, actions, cancelLabe
   const lift = keyboardHeight > 0 && !windowShrank ? keyboardHeight : 0;
 
   // The panel springs up as it arrives: a sheet that appears already still reads as a page
-  // change, while one that settles reads as a surface the user just pulled up.
+  // change, while one that settles reads as a surface the user just pulled up. The corner radius
+  // grows with it, so the sheet reads as a surface unfurling rather than a card being swapped in.
+  const reduceMotion = useReduceMotion();
   const enter = React.useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    Animated.spring(enter, {
-      toValue: 1,
-      useNativeDriver: true,
-      damping: 18,
-      stiffness: 180,
-      mass: 0.9,
-    }).start();
-  }, [enter]);
+    springTo(enter, 1, 'surface', reduceMotion, false);
+  }, [enter, reduceMotion]);
+
+  // Leaving springs too, and the sheet stays mounted until it has finished: a sheet that vanishes
+  // on the tap reads as a dismissal, not as the surface going back down.
+  const closing = React.useRef(false);
+  const requestClose = useCallback(() => {
+    if (closing.current) return;
+    closing.current = true;
+    if (reduceMotion) {
+      onCancel();
+      return;
+    }
+    Animated.spring(enter, { toValue: 0, useNativeDriver: false, ...SPRINGS.surface }).start(({ finished }) => {
+      if (finished) onCancel();
+      else closing.current = false;
+    });
+  }, [enter, onCancel, reduceMotion]);
+
   const panelMotion = {
-    transform: [{ translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [28, 0] }) }],
-    opacity: enter.interpolate({ inputRange: [0, 1], outputRange: [0, 1] }),
+    transform: [{ translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [36, 0] }) }],
+    opacity: enter.interpolate({ inputRange: [0, 0.6, 1], outputRange: [0, 1, 1] }),
+    borderRadius: enter.interpolate({ inputRange: [0, 1], outputRange: [theme.radius.md, theme.radius.sheet] }),
   };
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onCancel} statusBarTranslucent>
+    <Modal visible transparent animationType="fade" onRequestClose={requestClose} statusBarTranslucent>
       {/*
         Android needs no keyboard view here: the Modal's own window is created with
         SOFT_INPUT_ADJUST_RESIZE, so it shrinks above the keyboard by itself, and a
@@ -105,13 +121,12 @@ export function Sheet({ title, subtitle, children, onCancel, actions, cancelLabe
               marginTop: 0,
               flexShrink: 1,
               maxHeight: '100%',
-              borderRadius: theme.radius.sheet,
-              backgroundColor: theme.colors.surfacePrimary,
-              borderWidth: 1,
-              borderColor: theme.colors.separator,
               overflow: 'hidden',
             }, panelMotion]}
           >
+            {/* The sheet is glass over the screen it covers, so what is behind it is still there,
+                dimmed and refracted, instead of being replaced by a grey panel. */}
+            <Glass cornerRadius={theme.radius.sheet} intensity="panel" style={{ flexShrink: 1 }}>
             <ScrollView
               contentContainerStyle={{ padding: theme.spacing.xxl }}
               showsVerticalScrollIndicator={false}
@@ -136,7 +151,7 @@ export function Sheet({ title, subtitle, children, onCancel, actions, cancelLabe
                 }}
               >
                 <Pressable
-                  onPress={onCancel}
+                  onPress={requestClose}
                   accessibilityLabel={cancelLabel ?? t('common.cancel')}
                   style={{ minHeight: theme.control.sm, justifyContent: 'center', paddingVertical: theme.spacing.sm, paddingHorizontal: theme.spacing.lg, outlineStyle: 'none' } as any}
                 >
@@ -147,6 +162,7 @@ export function Sheet({ title, subtitle, children, onCancel, actions, cancelLabe
                 {actions}
               </View>
             </ScrollView>
+            </Glass>
           </Animated.View>
         </View>
       </KeyboardAvoidingView>

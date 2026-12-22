@@ -1,6 +1,7 @@
 import React from 'react';
-import { Pressable, View } from 'react-native';
+import { Animated, Pressable, View } from 'react-native';
 import { useTheme } from '../design/ThemeProvider';
+import { usePressMotion } from '../design/motion';
 import { Text } from './Text';
 import { Thumbnail, kindColor } from './Thumbnail';
 import { Icon } from './Icon';
@@ -23,18 +24,21 @@ export function FileTile({
   selectionMode?: boolean;
 }) {
   const theme = useTheme();
+  const press = usePressMotion(0.96);
 
   return (
     <Pressable
       onPress={onPress}
       onLongPress={onLongPress}
+      onPressIn={press.onPressIn}
+      onPressOut={press.onPressOut}
       delayLongPress={500}
       accessibilityRole="button"
       accessibilityLabel={doc.name}
       style={{ width }}
     >
       {({ pressed }) => (
-        <View style={{ opacity: pressed ? 0.75 : 1 }}>
+        <Animated.View style={{ opacity: pressed ? 0.92 : 1, transform: [{ scale: press.scale }] }}>
           <View
             style={{
               borderRadius: theme.radius.md + 2,
@@ -70,7 +74,7 @@ export function FileTile({
           <Text variant="caption2" color="tertiary" numberOfLines={1} style={{ marginTop: 1 }}>
             {doc.sizeBytes > 0 ? formatBytes(doc.sizeBytes, theme.language) : formatRelativeDate(doc.modifiedAt, theme.language)}
           </Text>
-        </View>
+        </Animated.View>
       )}
     </Pressable>
   );

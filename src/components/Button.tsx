@@ -1,9 +1,10 @@
 import React from 'react';
-import { Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
+import { Animated, Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
 import { useTheme } from '../design/ThemeProvider';
 import { Text } from './Text';
 import { Icon, type IconName } from './Icon';
 import { MIN_TOUCH } from '../design/tokens';
+import { usePressMotion } from '../design/motion';
 
 type Variant = 'primary' | 'secondary' | 'ghost';
 
@@ -19,6 +20,7 @@ export type ButtonProps = {
 
 export function Button({ label, onPress, variant = 'primary', icon, disabled, style, compact }: ButtonProps) {
   const theme = useTheme();
+  const press = usePressMotion(0.97);
   const bg = variant === 'primary' ? theme.colors.accent : variant === 'secondary' ? theme.colors.fill : 'transparent';
   const fg = variant === 'primary' ? theme.colors.onAccent : theme.colors.accent;
 
@@ -27,6 +29,8 @@ export function Button({ label, onPress, variant = 'primary', icon, disabled, st
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={disabled ? undefined : onPress}
+      onPressIn={disabled ? undefined : press.onPressIn}
+      onPressOut={disabled ? undefined : press.onPressOut}
       style={({ pressed }) => [
         styles.base,
         {
@@ -40,6 +44,7 @@ export function Button({ label, onPress, variant = 'primary', icon, disabled, st
         style,
       ]}
     >
+      <Animated.View style={{ flexDirection: theme.row, alignItems: 'center', transform: [{ scale: press.scale }] }}>
       {icon ? (
         <View style={{ marginEnd: theme.spacing.md }}>
           <Icon name={icon} size={compact ? 16 : 18} color={fg} strokeWidth={2} />
@@ -48,6 +53,7 @@ export function Button({ label, onPress, variant = 'primary', icon, disabled, st
       <Text variant={compact ? 'subhead' : 'headline'} style={{ color: fg }}>
         {label}
       </Text>
+      </Animated.View>
     </Pressable>
   );
 }
