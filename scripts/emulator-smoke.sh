@@ -450,6 +450,18 @@ if ! in_app; then
   echo "foreground before the folder step: $(foreground)"
 fi
 
+# scroll_until <needle> <label> <max swipes>: settings and long screens put their controls below
+# the fold, and how far below changes with the font size, so the walk scrolls until it finds one.
+scroll_until() {
+  local needle="$1" label="$2" limit="${3:-6}" attempt
+  for attempt in $(seq 1 "$limit"); do
+    if tap_node "$needle" "$label"; then return 0; fi
+    adb shell input swipe 540 1500 540 480 250 >/dev/null 2>&1 || true
+    sleep 3
+  done
+  return 1
+}
+
 # open_document <needle> <label>: tap the card and make sure the document opened. A tap that lands
 # as a long press opens the file menu instead, so a menu on screen is dismissed and the tap tried
 # again; the walk must not read a menu as a reader.
@@ -651,13 +663,7 @@ fi
 echo "--- trash: the deleted file waits there"
 if tap_node "Settings|الإعدادات" tab-settings-trash; then
   sleep 8
-  # The trash row sits below the fold on Settings; without this the walk looks for it on a screen
-  # that never showed it.
-  adb shell input swipe 540 1450 540 650 300 >/dev/null 2>&1 || true
-  sleep 3
-  adb shell input swipe 540 1450 540 650 300 >/dev/null 2>&1 || true
-  sleep 4
-  if tap_node "سلة المهملات|Trash" trash-open; then
+  if scroll_until "سلة المهملات|Trash" trash-open 6; then
     sleep 10
     printf '%s\n' "$(dump_ui)" > "$LOGS/ui-trash.xml"
     adb shell screencap -p /sdcard/docura-trash.png >/dev/null 2>&1 || true
