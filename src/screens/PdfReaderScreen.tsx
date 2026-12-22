@@ -240,11 +240,41 @@ export function PdfReaderScreen({
     setPrepared((value) => value + 1);
   }, [zoom, source]);
 
+  /**
+   * The page he stopped on is restored once, when the reader opens.
+   *
+   * This used to run whenever the document's last page changed, and turning a page writes that
+   * page. So a swipe from page one set the last page to two, which re-ran this effect and sent the
+   * reader to the end of the document: one swipe landed on page three. It also restores the exact
+   * page now instead of the end of the file, which is only the same thing for the last page.
+   */
+  const restored = useRef(false);
   useEffect(() => {
-    if (initialPage <= 0) return undefined;
-    const timer = setTimeout(() => {
-      scrollRef.current?.scrollToEnd({ animated: false });
-    }, 80);
+    if (restored.current) return undefined;
+    if (initialPage <= 0) {
+      restored.current = true;
+      return undefined;
+    }
+    let tries = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const jump = () => {
+      const offset = pageOffsets.current[initialPage];
+      if (typeof offset === 'number') {
+        restored.current = true;
+        turnGuard.current = Date.now() + 600;
+        setCurrent(initialPage);
+        scrollRef.current?.scrollTo({ y: Math.max(0, offset - 8), animated: false });
+        return;
+      }
+      tries += 1;
+      if (tries > 10) {
+        restored.current = true;
+        scrollRef.current?.scrollToEnd({ animated: false });
+        return;
+      }
+      timer = setTimeout(jump, 120);
+    };
+    timer = setTimeout(jump, 120);
     return () => clearTimeout(timer);
   }, [initialPage]);
 
