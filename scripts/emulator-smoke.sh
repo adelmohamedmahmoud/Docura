@@ -573,7 +573,11 @@ grep -q "قلم\|Pen" "$LOGS/ui-ink-done.xml" || fail_walk "the pen row closed d
 echo "the live ink photographs are ink-live.png (finger down) and ink-done.png (after the lift)"
 
 echo "--- proof 5c: a pinch lands between two zoom levels"
-python3 "$(dirname "$0")/pinch.py" out --steps 14 --duration 900 --center 540,900 --span 240 >/dev/null 2>&1 || true
+# Reading mode first: with a tool chosen a drag belongs to the pen, and a pinch is a reading
+# gesture. The row's own read button puts the pen away.
+tap_node "desc:قراءة|desc:Read" tool-read >/dev/null 2>&1 || true
+sleep 4
+python3 "$(dirname "$0")/pinch.py" out --steps 14 --duration 900 --center 540,900 --span 240 2>&1 | tail -3 || true
 sleep 10
 shot zoom-pinch
 printf '%s\n' "$(dump_ui)" > "$LOGS/ui-zoom-pinch.xml"
