@@ -923,8 +923,9 @@ fi
 
 go_home
 echo "--- file menu: a long press on a file offers download and delete"
+DELETE_NEEDLE="docura-damaged"
 if in_app; then
-  FILE_COORDS=$(printf '%s' "$(dump_ui)" | python3 "$HELPER" "محاضرات" 2>/dev/null)
+  FILE_COORDS=$(printf '%s' "$(dump_ui)" | python3 "$HELPER" "$DELETE_NEEDLE|docura-slides|docura-word|محاضرات" 2>/dev/null)
   if [ -n "$FILE_COORDS" ]; then
     # A long press is a press that stays put: same point, held.
     adb shell input swipe $FILE_COORDS $FILE_COORDS 900 >/dev/null 2>&1 || true
@@ -940,7 +941,7 @@ if in_app; then
         printf '%s\n' "$(dump_ui)" > "$LOGS/ui-after-delete.xml"
         adb shell screencap -p /sdcard/docura-after-delete.png >/dev/null 2>&1 || true
         adb pull /sdcard/docura-after-delete.png "$LOGS/after-delete.png" >/dev/null 2>&1 || true
-        grep -q "محاضرات" "$LOGS/ui-after-delete.xml" && fail_walk "the deleted file is still on the home screen"
+        grep -q "$DELETE_NEEDLE" "$LOGS/ui-after-delete.xml" && fail_walk "the deleted file is still on the home screen"
         echo "the deleted file left the library"
       else
         fail_walk "the delete action was not found in the file menu"
@@ -973,18 +974,18 @@ if tap_node "Settings|الإعدادات" tab-settings-trash; then
     printf '%s\n' "$(dump_ui)" > "$LOGS/ui-trash.xml"
     adb shell screencap -p /sdcard/docura-trash.png >/dev/null 2>&1 || true
     adb pull /sdcard/docura-trash.png "$LOGS/trash.png" >/dev/null 2>&1 || true
-    if grep -q "محاضرات" "$LOGS/ui-trash.xml"; then
+    if grep -q "$DELETE_NEEDLE" "$LOGS/ui-trash.xml"; then
       echo "the deleted file is in the trash"
       tap_node "استرجاع|Restore" trash-restore || fail_walk "the trash listed the file but offered no restore"
       sleep 8
       printf '%s\n' "$(dump_ui)" > "$LOGS/ui-trash-restored.xml"
-      grep -q "محاضرات" "$LOGS/ui-trash-restored.xml" && fail_walk "the restored file is still listed in the trash"
+      grep -q "$DELETE_NEEDLE" "$LOGS/ui-trash-restored.xml" && fail_walk "the restored file is still listed in the trash"
       adb shell input keyevent 4 >/dev/null 2>&1 || true
       sleep 5
       tap_node "الرئيسية|Home" trash-home >/dev/null 2>&1 || true
       sleep 8
       printf '%s\n' "$(dump_ui)" > "$LOGS/ui-after-restore.xml"
-      grep -q "محاضرات" "$LOGS/ui-after-restore.xml" || fail_walk "the restored file is not back in the library"
+      grep -q "$DELETE_NEEDLE" "$LOGS/ui-after-restore.xml" || fail_walk "the restored file is not back in the library"
       echo "restore put the file back in the library"
     else
       fail_walk "the trash did not list the deleted file; see ui-trash.xml"
