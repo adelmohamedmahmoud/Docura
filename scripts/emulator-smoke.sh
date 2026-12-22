@@ -546,6 +546,47 @@ printf '%s\n' "$(dump_ui)" > "$LOGS/ui-reader-stroke.xml"
 grep -q "قلم\|Pen" "$LOGS/ui-reader-stroke.xml" || fail_walk "the pen row closed itself while he was drawing"
 echo "the stroke was drawn with the pen row still on screen; reader-stroke.png says where it landed"
 
+echo "--- proof 5b: the ink is on the page while the finger is still down"
+# The swipe runs in the background so a photograph can catch it mid-gesture: a line that only
+# appears after the finger lifts is the lag he complained about.
+adb shell input swipe 260 620 700 1000 2200 >/dev/null 2>&1 &
+SWIPE_PID=$!
+sleep 1.1
+shot ink-live
+wait $SWIPE_PID 2>/dev/null || true
+sleep 6
+shot ink-done
+printf '%s\n' "$(dump_ui)" > "$LOGS/ui-ink-done.xml"
+grep -q "قلم\|Pen" "$LOGS/ui-ink-done.xml" || fail_walk "the pen row closed during the live ink step"
+echo "the live ink photographs are ink-live.png (finger down) and ink-done.png (after the lift)"
+
+echo "--- proof 5c: a pinch lands between two zoom levels"
+python3 "$(dirname "$0")/pinch.py" out --steps 14 --duration 900 --center 540,900 --span 240 >/dev/null 2>&1 || true
+sleep 10
+shot zoom-pinch
+printf '%s\n' "$(dump_ui)" > "$LOGS/ui-zoom-pinch.xml"
+ZOOM_LINE=$(grep -o '[0-9]\+%' "$LOGS/ui-zoom-pinch.xml" | head -1)
+if [ -z "$ZOOM_LINE" ]; then
+  fail_walk "the pinch did not change the zoom; the reader shows no zoom level (see zoom-pinch.png)"
+fi
+echo "the pinch landed at $ZOOM_LINE, which is between fit width and the 200% double tap"
+# Back to fit width for the rest of the walk: a pinch inward does that, and so does the double tap.
+python3 "$(dirname "$0")/pinch.py" in --steps 14 --duration 700 --center 540,900 --span 480 >/dev/null 2>&1 || true
+sleep 8
+printf '%s\n' "$(dump_ui)" > "$LOGS/ui-zoom-back.xml"
+
+echo "--- proof 5d: a long vertical drag scrolls inside the page instead of turning it"
+PAGE_BEFORE=$(page_now "$LOGS/ui-zoom-back.xml")
+adb shell input swipe 540 1400 540 500 700 >/dev/null 2>&1 || true
+sleep 8
+shot scroll-inside
+printf '%s\n' "$(dump_ui)" > "$LOGS/ui-scroll-inside.xml"
+PAGE_AFTER=$(page_now "$LOGS/ui-scroll-inside.xml")
+if [ "$PAGE_BEFORE" != "$PAGE_AFTER" ]; then
+  fail_walk "a vertical drag turned the page ($PAGE_BEFORE to $PAGE_AFTER) instead of scrolling inside it"
+fi
+echo "the vertical drag scrolled inside the page and stayed on $PAGE_AFTER"
+
 echo "--- proof 6: back to the library, and the card shows the page he stopped on"
 adb shell input keyevent 4 >/dev/null 2>&1 || true
 sleep 12

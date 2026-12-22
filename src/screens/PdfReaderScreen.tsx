@@ -814,7 +814,9 @@ export function PdfReaderScreen({
                   {source.title}
                 </Text>
                 <Text variant="caption2" color="secondary">
-                  {`${n(current + 1)} ${t('common.of')} ${n(source.pageCount)}`}
+                  {`${n(current + 1)} ${t('common.of')} ${n(source.pageCount)}${
+                    zoom > 1.02 ? ` · ${Math.round(zoom * 100)}%` : ''
+                  }`}
                 </Text>
               </View>
               <Pressable onPress={() => setDownloadOpen(true)} accessibilityLabel={t('download.title')} style={{ padding: theme.spacing.sm }}>
