@@ -130,6 +130,12 @@ function ReaderRoute({ documentId, onClose }: { documentId: string; onClose: () 
         live = false;
       };
     }
+    // Word, PowerPoint and Excel go to the Office reader, so the PDF engine is not asked for them.
+    if (document.kind === 'docx' || document.kind === 'pptx' || document.kind === 'xlsx') {
+      return () => {
+        live = false;
+      };
+    }
     openPdf(document.uri, document.name)
       .then((opened: PdfPageSource | null) => {
         if (!live) return;
