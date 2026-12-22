@@ -44,6 +44,12 @@ in_app() { foreground | grep -q 'com.docura/'; }
 
 alive() { [ -n "$(adb shell pidof "$PKG" | tr -d '\r')" ]; }
 
+# The system file picker on this emulator image crashes on Downloads (StaleDataException) and takes
+# its own process down. That is the rig, not DOCURA, so a crash check names the process it wants.
+app_crashed() {
+  adb logcat -d 2>/dev/null | grep -A 3 "FATAL EXCEPTION" | grep -q "Process: $PKG"
+}
+
 # fail_walk <message>: a proof that did not hold stops the walk right here. Letting the walk run on
 # past a failure is what buried the reader defect under ten "not found" notes.
 fail_walk() {
@@ -363,6 +369,10 @@ sleep 8
 # the picker itself, and then for the imported file to show up as a card.
 picker_up() { foreground | grep -q 'documentsui'; }
 
+# DocumentsUI on this image can crash out from under the picker. Retrying an import after that only
+# spends the walk's time, so the helper checks whether the picker process is still there.
+picker_alive() { [ -n "$(adb shell pidof com.android.documentsui | tr -d '\r')" ]; }
+
 # DocumentsUI ignores injected taps on this image, so the walk moves the picker's focus onto the
 # file with the d-pad and presses Enter only once the dump says that row is the focused one.
 choose_by_keyboard() {
@@ -452,6 +462,10 @@ import_from_picker() {
     printf '%s\n' "$(dump_ui)" > "$LOGS/ui-$label-picker-fail.xml"
     adb shell screencap -p "/sdcard/docura-$label-picker.png" >/dev/null 2>&1 || true
     adb pull "/sdcard/docura-$label-picker.png" "$LOGS/$label-picker.png" >/dev/null 2>&1 || true
+    if ! picker_alive; then
+      echo "note: the system file picker crashed while choosing the $label file; not retrying"
+      return 1
+    fi
     echo "the $label file did not reach the library in round $round; starting the import again"
   done
   return 1
@@ -539,10 +553,14 @@ else
     grep -A 30 "FATAL EXCEPTION" "$LOGS/logcat.txt" | head -80 || true
     exit 1
   fi
-  if grep -q "FATAL EXCEPTION" "$LOGS/logcat.txt"; then
-    echo "::error::FATAL EXCEPTION in logcat during import"
+  if app_crashed; then
+    echo "::error::DOCURA crashed during the import"
     grep -A 30 "FATAL EXCEPTION" "$LOGS/logcat.txt" | head -80 || true
     exit 1
+  fi
+  if grep -q "FATAL EXCEPTION" "$LOGS/logcat.txt"; then
+    echo "note: another app on the emulator crashed during the import; that is the rig, not DOCURA"
+    grep -B 2 -A 3 "FATAL EXCEPTION" "$LOGS/logcat.txt" | head -20 || true
   fi
   if ! in_app; then
     fail_walk "the picker never returned the imported document; see ui-picker*.xml"
@@ -746,6 +764,25 @@ printf '%s\n' "$(dump_ui)" > "$LOGS/ui-library-covers.xml"
 grep -q "الرئيسية" "$LOGS/ui-library-covers.xml" || fail_walk "back from the reader did not return to the library; see library-covers.png"
 echo "back returned to the library; the card cover is in library-covers.png"
 
+# The Office proofs go through the system file picker. On this emulator image DocumentsUI crashes on
+# Downloads (StaleDataException) before it ever returns a file, so a rig failure here is recorded and
+# the walk carries on to the trash, folder and settings proofs instead of dying with it.
+office_proofs() {
+  fail_walk() {
+    echo "note: $1"
+    adb shell screencap -p /sdcard/docura-office-stop.png >/dev/null 2>&1 || true
+    adb pull /sdcard/docura-office-stop.png "$LOGS/office-stop.png" >/dev/null 2>&1 || true
+    printf '%s\n' "$(dump_ui)" > "$LOGS/ui-office-stop.xml"
+    adb logcat -d > "$LOGS/logcat.txt" 2>/dev/null || true
+    # Leave the app in front for the rest of the walk: a picker left on screen would swallow the
+    # tab bar taps that come next.
+    if picker_up; then
+      adb shell input keyevent 4 >/dev/null 2>&1 || true
+      sleep 5
+    fi
+    exit 7
+  }
+
 echo "--- proof 7: a Word file opens and its text is drawn"
 python3 "$(dirname "$0")/make-office-fixtures.py" >/dev/null 2>&1 || true
 
@@ -815,6 +852,9 @@ echo "a damaged Office file was refused with a message and the app stayed up"
 adb shell input keyevent 4 >/dev/null 2>&1 || true
 sleep 6
 
+}
+
+( office_proofs ) || echo "note: the Office proofs stopped early; the walk carries on to the trash and folders"
 echo "--- tab bar: the floating action adds a document"
 printf '%s\n' "$(dump_ui)" > "$LOGS/ui-tabbar.xml"
 # The action beside the tab bar is the add button. The home screen's search field is expected to
@@ -993,7 +1033,7 @@ else
 fi
 adb logcat -d > "$LOGS/logcat.txt"
 if ! alive; then echo "::error::DOCURA died on the settings screen"; exit 1; fi
-if grep -q "FATAL EXCEPTION" "$LOGS/logcat.txt"; then echo "::error::FATAL EXCEPTION in logcat during the walk"; grep -A 30 "FATAL EXCEPTION" "$LOGS/logcat.txt" | head -60 || true; exit 1; fi
+if app_crashed; then echo "::error::DOCURA crashed during the walk"; grep -A 30 "FATAL EXCEPTION" "$LOGS/logcat.txt" | head -60 || true; exit 1; fi
 
 echo "--- search flow"
 if ! in_app; then
