@@ -27,15 +27,50 @@ def shell(command: str) -> str:
     return subprocess.run(command, shell=True, capture_output=True, text=True).stdout
 
 
-def touch_device() -> str | None:
+def touch_device() -> tuple[str | None, int, int]:
+    """The touchscreen device and the range its coordinates are expressed in.
+
+    The emulator's virtio touchscreen reports ABS_MT_POSITION_X from 0 to 32767, not in pixels,
+    so a gesture written in pixels lands in the top-left corner unless it is scaled. The ranges
+    are read from the device itself rather than assumed.
+    """
     output = shell("adb shell getevent -pl 2>/dev/null")
     device = None
+    range_x = 0
+    range_y = 0
+    block: list[str] = []
+    blocks: list[tuple[str, list[str]]] = []
     for line in output.splitlines():
         if line.startswith("add device"):
+            if device:
+                blocks.append((device, block))
             device = line.split()[-1]
-        if "ABS_MT_POSITION_X" in line and device:
-            return device
-    return None
+            block = []
+        elif device:
+            block.append(line)
+    if device:
+        blocks.append((device, block))
+
+    for name, lines in blocks:
+        text = "\n".join(lines)
+        if "ABS_MT_POSITION_X" not in text:
+            continue
+        for line in lines:
+            if "ABS_MT_POSITION_X" in line:
+                range_x = int(line.split("max")[1].split(",")[0].strip())
+            if "ABS_MT_POSITION_Y" in line:
+                range_y = int(line.split("max")[1].split(",")[0].strip())
+        return name, range_x or 32767, range_y or 32767
+    return None, 32767, 32767
+
+
+def screen_size() -> tuple[int, int]:
+    output = shell("adb shell wm size")
+    for token in output.split():
+        if "x" in token and token.replace("x", "").isdigit():
+            width, height = token.split("x")
+            return int(width), int(height)
+    return 1080, 1920
 
 
 def main() -> int:
@@ -63,12 +98,16 @@ def main() -> int:
             span = max(40, int(value))
         index += 2
 
-    device = touch_device()
+    device, range_x, range_y = touch_device()
     if not device:
         print("no multitouch device found", file=sys.stderr)
         return 1
+    screen_w, screen_h = screen_size()
 
-    cx, cy = center
+    # Pixels to the device's own coordinate space.
+    cx = round(center[0] * range_x / max(1, screen_w))
+    cy = round(center[1] * range_y / max(1, screen_h))
+    span = round(span * range_x / max(1, screen_w))
     start = span / 2
     end = span if direction == "out" else max(60, span / 3)
     if direction == "in":
@@ -119,7 +158,10 @@ def main() -> int:
         print(result.stderr or result.stdout, file=sys.stderr)
         return result.returncode
     mode = "as root" if as_root else "as shell"
-    print(f"pinch {direction} on {device} {mode}: span {int(start)} to {int(end)} around {cx},{cy}")
+    print(
+        f"pinch {direction} on {device} {mode}: span {int(start)} to {int(end)} "
+        f"in {range_x}x{range_y} around {cx},{cy} (screen {screen_w}x{screen_h})"
+    )
     return 0
 
 

@@ -491,9 +491,12 @@ export function PdfReaderScreen({
   };
 
   return (
+    // Two responders cannot share one view: spreading both sets of handlers lets the second
+    // overwrite the first, which is exactly what happened to the pinch. The pinch sits on an
+    // outer view and the page turn on the one inside it, so both are live.
+    <View style={{ flex: 1 }} {...pinch.current.panHandlers}>
     <View
       style={{ flex: 1, backgroundColor: theme.scheme === 'dark' ? '#0B0B0C' : '#E8E8EC' }}
-      {...pinch.current.panHandlers}
       {...swipe.current.panHandlers}
     >
       <Pressable onPress={onPageTap} style={{ flex: 1 }}>
@@ -775,6 +778,7 @@ export function PdfReaderScreen({
         </View>
       </ScrollView>
       </Pressable>
+    </View>
 
 
       {pickerOpen ? (
