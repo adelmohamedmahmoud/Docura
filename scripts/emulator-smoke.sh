@@ -921,6 +921,7 @@ else
   echo "note: the add action is not in the tab bar dump; see ui-tabbar.xml"
 fi
 
+go_home
 echo "--- file menu: a long press on a file offers download and delete"
 if in_app; then
   FILE_COORDS=$(printf '%s' "$(dump_ui)" | python3 "$HELPER" "محاضرات" 2>/dev/null)

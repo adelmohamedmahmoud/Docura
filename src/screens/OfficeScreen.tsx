@@ -80,7 +80,12 @@ export function OfficeScreen({
       })
       .catch((error: unknown) => {
         if (!live) return;
-        setFailure(error instanceof Error && error.message ? error.message : t('office.failed'));
+        // The headline is a sentence he can read; the engine's own words ("error in opening zip
+        // file") go underneath, where they help without being the first thing he sees.
+        setFailure(t('office.failed'));
+        if (error instanceof Error && error.message) {
+          console.error('[docura] opening the Office file failed', error.message);
+        }
       });
     return () => {
       live = false;
