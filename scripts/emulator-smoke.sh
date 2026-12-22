@@ -358,50 +358,75 @@ sleep 8
 # row, and it checks the app came back to the front after every step instead of assuming the tap
 # worked. Each import pushes exactly one Office file to Downloads beforehand, so any route that opens
 # the focused row opens the intended one.
+# The emulator is slow enough that the app is still on screen for several seconds after the import
+# tap, so "is the app in front" is not the same question as "did the picker open". These two wait for
+# the picker itself, and then for the imported file to show up as a card.
+picker_up() { foreground | grep -q 'documentsui'; }
+
+wait_for_card() {
+  local needle="$1" base attempt
+  base="${needle%.*}"
+  for attempt in $(seq 1 8); do
+    if dump_ui | grep -q "content-desc=\"$needle\"\|text=\"$base\""; then
+      return 0
+    fi
+    sleep 4
+  done
+  return 1
+}
+
+# import_from_picker <needle> <label>: the picker opens on Recent, which does not list a file pushed
+# a moment ago, so the walk goes through the Downloads root every time.
+#
+# A tap on a row does not reliably choose a file in DocumentsUI on this image: earlier runs show the
+# picker still on screen after three taps, and the same row opening as soon as Enter is pressed on the
+# focused row. So the walk taps once, then presses Enter, and checks the app for the new card instead
+# of trusting that the screen changed. One Office file is in Downloads at a time, so any route that
+# opens the focused row opens the intended one. If nothing arrives, the whole import is tried again.
 import_from_picker() {
-  local needle="$1" label="$2" attempt
-  tap_node "Import document|استيراد مستند|Import" "$label-import" || return 1
-  sleep 22
-  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-$label-picker.xml"
-  if ! grep -q "$needle" "$LOGS/ui-$label-picker.xml"; then
-    tap_node "Show roots|إظهار الجذور|Open navigation drawer" "$label-roots" >/dev/null 2>&1 || true
-    sleep 3
-    tap_node "Downloads|التنزيلات" "$label-downloads" >/dev/null 2>&1 || true
+  local needle="$1" label="$2" attempt round
+  for round in 1 2; do
+    tap_node "Import document|استيراد مستند|Import" "$label-import" || return 1
+    for attempt in $(seq 1 12); do
+      sleep 5
+      picker_up && break
+    done
+    if ! picker_up; then
+      echo "the picker did not come to the front ($label, round $round); tapping import again"
+      continue
+    fi
     sleep 6
-  fi
-  tap_node "List view|عرض القائمة" "$label-list" >/dev/null 2>&1 || true
-  sleep 4
+    printf '%s\n' "$(dump_ui)" > "$LOGS/ui-$label-picker.xml"
+    if ! grep -q "$needle" "$LOGS/ui-$label-picker.xml"; then
+      tap_node "Show roots|إظهار الجذور|Open navigation drawer" "$label-roots" >/dev/null 2>&1 || true
+      sleep 3
+      tap_node "Downloads|التنزيلات" "$label-downloads" >/dev/null 2>&1 || true
+      sleep 6
+    fi
+    tap_node "List view|عرض القائمة" "$label-list" >/dev/null 2>&1 || true
+    sleep 4
 
-  tap_node "$needle" "$label-pick" >/dev/null 2>&1 || true
-  sleep 10
-  in_app && return 0
-  echo "the tap did not choose the file; pressing Enter on the focused row"
-  adb shell input keyevent 66 >/dev/null 2>&1 || true
-  sleep 8
-  in_app && return 0
-  adb shell input keyevent 20 >/dev/null 2>&1 || true
-  sleep 2
-  adb shell input keyevent 66 >/dev/null 2>&1 || true
-  sleep 10
-  in_app && return 0
-  echo "Enter did not choose it either; looking for a confirmation button"
-  tap_node "Open|فتح|Select|تحديد|Add|إضافة|Done|تم" "$label-confirm" >/dev/null 2>&1 || true
-  sleep 10
-  in_app && return 0
-  echo "no confirmation returned it; searching the picker for the file name"
-  tap_node "desc:Search|Search|بحث" "$label-search" >/dev/null 2>&1 || true
-  sleep 5
-  adb shell input text "$needle" >/dev/null 2>&1 || true
-  sleep 8
-  adb shell input keyevent 66 >/dev/null 2>&1 || true
-  sleep 10
-  in_app && return 0
+    tap_node "$needle" "$label-pick" >/dev/null 2>&1 || true
+    sleep 10
+    if in_app && wait_for_card "$needle"; then return 0; fi
+    echo "the tap did not choose the file; pressing Enter on the focused row"
+    adb shell input keyevent 66 >/dev/null 2>&1 || true
+    sleep 8
+    if in_app && wait_for_card "$needle"; then return 0; fi
+    adb shell input keyevent 20 >/dev/null 2>&1 || true
+    sleep 2
+    adb shell input keyevent 66 >/dev/null 2>&1 || true
+    sleep 10
+    if in_app && wait_for_card "$needle"; then return 0; fi
+    echo "Enter did not choose it either; looking for a confirmation button"
+    tap_node "Open|فتح|Select|تحديد|Add|إضافة|Done|تم" "$label-confirm" >/dev/null 2>&1 || true
+    sleep 10
+    if in_app && wait_for_card "$needle"; then return 0; fi
 
-  for attempt in 1 2 3; do
     printf '%s\n' "$(dump_ui)" > "$LOGS/ui-$label-picker-fail.xml"
     adb shell screencap -p "/sdcard/docura-$label-picker.png" >/dev/null 2>&1 || true
     adb pull "/sdcard/docura-$label-picker.png" "$LOGS/$label-picker.png" >/dev/null 2>&1 || true
-    sleep 3
+    echo "the $label file did not reach the library in round $round; starting the import again"
   done
   return 1
 }
