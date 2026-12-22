@@ -270,6 +270,8 @@ class DocuraOfficeModule(private val context: ReactApplicationContext) :
   // ---------------------------------------------------------------- PowerPoint
 
   private fun readPptx(zip: ZipFile): WritableMap {
+    // A presentation with thousands of slides is not something a phone should try to draw.
+
     val warnings = Arguments.createArray()
     val result = Arguments.createMap()
     result.putString("kind", "pptx")
@@ -283,6 +285,7 @@ class DocuraOfficeModule(private val context: ReactApplicationContext) :
     val slideEntries = zip.entries().toList()
       .filter { it.name.matches(Regex("ppt/slides/slide\\d+\\.xml")) }
       .sortedBy { it.name.filter(Char::isDigit).toIntOrNull() ?: 0 }
+      .take(MAX_SLIDES)
     if (slideEntries.isEmpty()) throw IllegalStateException("No slides in this file")
 
     val slides = Arguments.createArray()
@@ -362,7 +365,11 @@ class DocuraOfficeModule(private val context: ReactApplicationContext) :
       val embed = attr(blip, "embed") ?: continue
       val target = rels[embed] ?: continue
       val path = normaliseMediaPath(target)
-      val file = extract(zip, path) ?: continue
+      val file = extract(zip, path)
+      if (file == null) {
+        warnings.pushString("Slide $slideNumber has a picture this build could not draw.")
+        continue
+      }
       val map = Arguments.createMap()
       map.putString("type", "image")
       map.putInt("x", box[0]); map.putInt("y", box[1]); map.putInt("w", box[2]); map.putInt("h", box[3])
@@ -426,12 +433,29 @@ class DocuraOfficeModule(private val context: ReactApplicationContext) :
 
   private fun extract(zip: ZipFile, path: String): File? {
     val entry: ZipEntry = zip.getEntry(path) ?: return null
+    if (entry.size > MAX_IMAGE_BYTES) return null
     val file = File(context.cacheDir, "docura-office-media-${path.hashCode()}-${entry.name.substringAfterLast('/')}")
-    if (file.exists() && file.length() > 0) return file
+    if (file.exists() && file.length() > 0) return if (usableImage(file)) file else null
     zip.getInputStream(entry).use { input ->
       FileOutputStream(file).use { output -> input.copyTo(output) }
     }
-    return file
+    return if (usableImage(file)) file else null
+  }
+
+  /**
+   * A picture is only handed to the screen if it can be decoded without taking the app with it:
+   * the bounds are read without loading the pixels, and anything enormous is left out.
+   */
+  private fun usableImage(file: File): Boolean {
+    if (file.length() > MAX_IMAGE_BYTES) return false
+    return try {
+      val options = android.graphics.BitmapFactory.Options()
+      options.inJustDecodeBounds = true
+      android.graphics.BitmapFactory.decodeFile(file.absolutePath, options)
+      options.outWidth in 1..MAX_IMAGE_SIDE && options.outHeight in 1..MAX_IMAGE_SIDE
+    } catch (_: Throwable) {
+      false
+    }
   }
 
   // ---------------------------------------------------------------- Excel
@@ -510,5 +534,8 @@ class DocuraOfficeModule(private val context: ReactApplicationContext) :
 
   companion object {
     private const val MAX_BYTES = 40L * 1024 * 1024
+    private const val MAX_IMAGE_BYTES = 8L * 1024 * 1024
+    private const val MAX_IMAGE_SIDE = 6000
+    private const val MAX_SLIDES = 300
   }
 }

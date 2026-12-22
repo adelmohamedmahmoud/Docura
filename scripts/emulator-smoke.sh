@@ -661,7 +661,10 @@ sleep 18
 shot word-open
 printf '%s\n' "$(dump_ui)" > "$LOGS/ui-word-open.xml"
 grep -q "DOCURA WORD TEST" "$LOGS/ui-word-open.xml" || fail_walk "the Word file opened but its heading is not on screen; see word-open.png"
-echo "Word opened and drew its heading, a paragraph and a bold run"
+# His files are Arabic. A viewer that draws Arabic disconnected or left to right is no use to him,
+# so the Arabic paragraph is part of the proof, not a nicety.
+grep -q "محاضرات النظم" "$LOGS/ui-word-open.xml" || fail_walk "the Word file drew but its Arabic heading is not on screen; see word-open.png"
+echo "Word opened and drew its Latin heading, its Arabic heading and its paragraphs"
 adb shell input keyevent 4 >/dev/null 2>&1 || true
 sleep 8
 
@@ -679,10 +682,29 @@ adb shell input swipe 760 900 200 900 300 >/dev/null 2>&1 || true
 sleep 10
 shot slides-swipe
 printf '%s\n' "$(dump_ui)" > "$LOGS/ui-slides-swipe.xml"
-grep -q "DOCURA SLIDE TWO" "$LOGS/ui-slides-swipe.xml" || fail_walk "the slide did not turn with a swipe; see slides-swipe.png"
+grep -q "الشريحة التانية" "$LOGS/ui-slides-swipe.xml" || fail_walk "the slide did not turn to the second slide with a swipe; see slides-swipe.png"
 echo "the slide turned with a swipe"
 adb shell input keyevent 4 >/dev/null 2>&1 || true
 sleep 8
+
+echo "--- proof 9: a damaged Office file is refused with a message, not a crash"
+printf 'this is not a zip file at all' > /tmp/docura-broken.docx
+adb push /tmp/docura-broken.docx "/sdcard/Download/docura-broken.docx" >/dev/null 2>&1 || true
+adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/Download/docura-broken.docx" >/dev/null 2>&1 || true
+sleep 6
+import_from_picker "docura-broken.docx" broken || fail_walk "the damaged file could not be imported to test the refusal"
+sleep 6
+if ! tap_node "docura-broken.docx" broken-open; then
+  fail_walk "the damaged file is not on the home screen to open"
+fi
+sleep 14
+shot broken-open
+printf '%s\n' "$(dump_ui)" > "$LOGS/ui-broken-open.xml"
+alive || fail_walk "the app died opening a damaged Office file"
+grep -q "الملف ده مش بيتفتح\|This file could not be opened" "$LOGS/ui-broken-open.xml" || fail_walk "a damaged Office file did not say it could not be opened; see broken-open.png"
+echo "a damaged Office file was refused with a message and the app stayed up"
+adb shell input keyevent 4 >/dev/null 2>&1 || true
+sleep 6
 
 echo "--- tab bar: the floating action adds a document"
 printf '%s\n' "$(dump_ui)" > "$LOGS/ui-tabbar.xml"

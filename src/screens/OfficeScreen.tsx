@@ -33,6 +33,17 @@ type OfficeModel =
 
 type OfficeModule = { open(uri: string): Promise<OfficeModel> };
 
+/**
+ * Arabic has to be drawn as Arabic.
+ *
+ * His documents are Arabic, and a paragraph of Arabic drawn with a left-to-right direction comes
+ * out with its words and its punctuation in the wrong order, so a direction is chosen per
+ * paragraph from the text itself rather than from the app's language.
+ */
+const ARABIC = /[\u0600-\u06FF]/;
+const directionFor = (text: string) =>
+  ARABIC.test(text) ? ({ writingDirection: 'rtl' as const, textAlign: 'right' as const }) : null;
+
 const officeModule = (): OfficeModule | null =>
   (NativeModules as Record<string, OfficeModule | undefined>).DocuraOffice ?? null;
 
@@ -229,7 +240,9 @@ function Slides({
                     <Text
                       key={paragraphIndex}
                       style={{
-                        textAlign: paragraph.align === 'ctr' ? 'center' : paragraph.align === 'r' ? 'right' : 'left',
+                        ...(directionFor(paragraph.runs.map((run) => run.text).join(' ')) ?? {
+                          textAlign: paragraph.align === 'ctr' ? 'center' : paragraph.align === 'r' ? 'right' : 'left',
+                        }),
                         marginBottom: 2,
                       }}
                     >
@@ -330,7 +343,9 @@ function Word({
             variant={style.variant}
             style={{
               marginTop: style.marginTop,
-              textAlign: block.align === 'center' ? 'center' : block.align === 'right' ? 'right' : 'left',
+              ...(directionFor(block.runs.map((run) => run.text).join(' ')) ?? {
+                textAlign: block.align === 'center' ? 'center' : block.align === 'right' ? 'right' : 'left',
+              }),
               ...(block.list ? { paddingStart: theme.spacing.lg * ((block.level ?? 0) + 1) } : null),
             }}
           >
