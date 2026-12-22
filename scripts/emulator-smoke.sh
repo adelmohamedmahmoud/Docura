@@ -1040,28 +1040,35 @@ record_while() {
 }
 
 echo "--- liquid glass: the selected tab's pill slides rather than appearing"
-if tap_node "Browse|تصفّح" glass-browse-tab >/dev/null 2>&1; then
-  sleep 2
-  record_while tab-slide 7 tap_node "Home|الرئيسية" glass-home-tab
-  sleep 2
-  record_while tab-slide-back 7 tap_node "Browse|تصفّح" glass-browse-again
-  sleep 2
+# The coordinates are resolved before the recording starts, so the tap lands a few seconds into the
+# clip instead of whenever a dump happens to finish.
+BROWSE_COORDS=$(dump_ui | python3 "$HELPER" "Browse|تصفّح" 2>/dev/null)
+HOME_COORDS=$(dump_ui | python3 "$HELPER" "Home|الرئيسية" 2>/dev/null)
+if [ -n "$BROWSE_COORDS" ] && [ -n "$HOME_COORDS" ]; then
+  adb shell input tap $BROWSE_COORDS >/dev/null 2>&1 || true
+  sleep 4
+  record_while tab-slide 8 adb shell input tap $HOME_COORDS
+  sleep 3
+  record_while tab-slide-back 8 adb shell input tap $BROWSE_COORDS
+  sleep 3
   shot glass-tabbar
   printf '%s\n' "$(dump_ui)" > "$LOGS/ui-glass-tabbar.xml"
-  echo "the tab bar stills and the two recordings are glass-tabbar.png, tab-slide.mp4 and tab-slide-back.mp4"
+  echo "the tab bar still is glass-tabbar.png and the two moves are tab-slide.mp4 and tab-slide-back.mp4"
 else
-  echo "note: the Browse tab was not found for the glass proof"
+  echo "note: the tab bar destinations were not found for the glass proof"
 fi
 
 echo "--- liquid glass: a sheet springs up over the library"
-if tap_node "New folder|مجلد جديد" glass-new-folder >/dev/null 2>&1; then
+NEW_FOLDER_COORDS=$(dump_ui | python3 "$HELPER" "New folder|مجلد جديد" 2>/dev/null)
+if [ -n "$NEW_FOLDER_COORDS" ]; then
+  adb shell input tap $NEW_FOLDER_COORDS >/dev/null 2>&1 || true
   sleep 8
   shot glass-sheet
   printf '%s\n' "$(dump_ui)" > "$LOGS/ui-glass-sheet.xml"
   adb shell input keyevent 4 >/dev/null 2>&1 || true
-  sleep 4
-  record_while sheet-arrive 8 tap_node "New folder|مجلد جديد" glass-new-folder-2
-  sleep 4
+  sleep 5
+  record_while sheet-arrive 9 adb shell input tap $NEW_FOLDER_COORDS
+  sleep 5
   adb shell input keyevent 4 >/dev/null 2>&1 || true
   sleep 4
   echo "the sheet still is glass-sheet.png and the arrival is sheet-arrive.mp4"
