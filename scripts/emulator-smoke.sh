@@ -841,10 +841,17 @@ sleep 18
 shot slides-open
 printf '%s\n' "$(dump_ui)" > "$LOGS/ui-slides-open.xml"
 grep -q "DOCURA SLIDE ONE" "$LOGS/ui-slides-open.xml" || fail_walk "the PowerPoint file opened but its first slide is not on screen; see slides-open.png"
-adb shell input swipe 760 900 200 900 300 >/dev/null 2>&1 || true
-sleep 10
+# A pager needs a drag long enough to cross half the screen and slow enough to read as one gesture,
+# so this is a full-width swipe, tried twice before the proof is called failed.
+for attempt in 1 2; do
+  adb shell input swipe 950 900 120 900 500 >/dev/null 2>&1 || true
+  sleep 10
+  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-slides-swipe.xml"
+  grep -q "الشريحة التانية" "$LOGS/ui-slides-swipe.xml" && break
+  echo "note: the slide did not turn on attempt $attempt; swiping again"
+  sleep 3
+done
 shot slides-swipe
-printf '%s\n' "$(dump_ui)" > "$LOGS/ui-slides-swipe.xml"
 grep -q "الشريحة التانية" "$LOGS/ui-slides-swipe.xml" || fail_walk "the slide did not turn to the second slide with a swipe; see slides-swipe.png"
 echo "the slide turned with a swipe"
 adb shell input keyevent 4 >/dev/null 2>&1 || true
@@ -976,6 +983,7 @@ adb logcat -d > "$LOGS/logcat.txt"
 adb logcat -d -b crash > "$LOGS/logcat-crash.txt"
 if ! alive; then echo "::error::DOCURA died in the trash flow"; exit 1; fi
 
+go_home
 echo "--- quick actions: the row exists once the library has a document"
 if tap_node "تحويل|Convert" quick-convert; then
   sleep 10
@@ -991,6 +999,7 @@ else
   echo "note: the Convert quick action was not on the home screen"
 fi
 
+go_home
 echo "--- folders: create one from the browse tab"
 if tap_node "Browse|تصفّح" tab-browse; then
   sleep 10
@@ -1071,6 +1080,7 @@ record_while() {
   fi
 }
 
+go_home
 echo "--- liquid glass: the selected tab's pill slides rather than appearing"
 # The coordinates are resolved before the recording starts, so the tap lands a few seconds into the
 # clip instead of whenever a dump happens to finish.

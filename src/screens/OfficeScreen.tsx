@@ -186,12 +186,22 @@ function Slides({
   const slideHeight = Math.round((width * model.slideHeight) / model.slideWidth);
   const pointsToPx = slideWidth / (model.slideWidth / 12700);
 
+  // The page the file was left on is restored once, by scrolling, not by the contentOffset prop.
+  // contentOffset is re-applied whenever the screen renders, and turning a slide updates the
+  // remembered page, so the pager was pulled back to the first slide as soon as it was turned.
+  const pager = React.useRef<React.ComponentRef<typeof ScrollView>>(null);
+  React.useEffect(() => {
+    if (initialPage > 0) {
+      pager.current?.scrollTo({ x: initialPage * slideWidth, animated: false });
+    }
+  }, [initialPage, slideWidth]);
+
   return (
     <ScrollView
+      ref={pager}
       horizontal
       pagingEnabled
       showsHorizontalScrollIndicator={false}
-      contentOffset={{ x: initialPage * slideWidth, y: 0 }}
       onMomentumScrollEnd={(event) => onPage(Math.round(event.nativeEvent.contentOffset.x / slideWidth))}
       style={{ flex: 1 }}
     >
