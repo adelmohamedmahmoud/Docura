@@ -20,7 +20,13 @@ ABS_MT_SLOT = 47
 ABS_MT_TRACKING_ID = 57
 ABS_MT_POSITION_X = 53
 ABS_MT_POSITION_Y = 54
+ABS_MT_PRESSURE = 58
+ABS_MT_TOUCH_MAJOR = 48
 BTN_TOUCH = 330
+# The emulator's touchscreen does not report BTN_TOUCH at all: a contact exists when it has a
+# tracking id and a pressure above zero. Without the pressure the events are accepted and ignored.
+CONTACT_PRESSURE = 512
+CONTACT_SIZE = 8
 
 
 def shell(command: str) -> str:
@@ -124,9 +130,11 @@ def main() -> int:
 
     # Both fingers down, a little apart, then they travel to the target span.
     emit((EV_ABS, ABS_MT_SLOT, 0), (EV_ABS, ABS_MT_TRACKING_ID, 100),
-         (EV_ABS, ABS_MT_POSITION_X, int(cx - start)), (EV_ABS, ABS_MT_POSITION_Y, cy))
+         (EV_ABS, ABS_MT_POSITION_X, int(cx - start)), (EV_ABS, ABS_MT_POSITION_Y, cy),
+         (EV_ABS, ABS_MT_PRESSURE, CONTACT_PRESSURE), (EV_ABS, ABS_MT_TOUCH_MAJOR, CONTACT_SIZE))
     emit((EV_ABS, ABS_MT_SLOT, 1), (EV_ABS, ABS_MT_TRACKING_ID, 101),
-         (EV_ABS, ABS_MT_POSITION_X, int(cx + start)), (EV_ABS, ABS_MT_POSITION_Y, cy))
+         (EV_ABS, ABS_MT_POSITION_X, int(cx + start)), (EV_ABS, ABS_MT_POSITION_Y, cy),
+         (EV_ABS, ABS_MT_PRESSURE, CONTACT_PRESSURE), (EV_ABS, ABS_MT_TOUCH_MAJOR, CONTACT_SIZE))
     emit((EV_KEY, BTN_TOUCH, 1))
     syn()
 
@@ -138,8 +146,8 @@ def main() -> int:
 
     # -1 lifts a slot. sendevent parses decimal, so a hex value would arrive as zero and leave
     # the finger down.
-    emit((EV_ABS, ABS_MT_SLOT, 0), (EV_ABS, ABS_MT_TRACKING_ID, -1))
-    emit((EV_ABS, ABS_MT_SLOT, 1), (EV_ABS, ABS_MT_TRACKING_ID, -1))
+    emit((EV_ABS, ABS_MT_SLOT, 0), (EV_ABS, ABS_MT_PRESSURE, 0), (EV_ABS, ABS_MT_TRACKING_ID, -1))
+    emit((EV_ABS, ABS_MT_SLOT, 1), (EV_ABS, ABS_MT_PRESSURE, 0), (EV_ABS, ABS_MT_TRACKING_ID, -1))
     emit((EV_KEY, BTN_TOUCH, 0))
     syn()
 
