@@ -343,6 +343,45 @@ sleep 4
 tap_node "Home|الرئيسية" tab-home || true
 sleep 8
 
+# import_from_picker <needle> <label>: import a file through the phone's own picker.
+#
+# The picker opens on Recent, which does not list a file pushed a moment ago, so it goes through
+# the Downloads root; the rows there need the list view; and the picker is opened for several files
+# at once, so the row may only be selected and a confirmation is what returns to the app. All of
+# that is here once, for every file the walk imports.
+import_from_picker() {
+  local needle="$1" label="$2" attempt picked=""
+  tap_node "Import document|استيراد مستند|Import" "$label-import" || return 1
+  sleep 22
+  printf '%s\n' "$(dump_ui)" > "$LOGS/ui-$label-picker.xml"
+  if ! grep -q "$needle" "$LOGS/ui-$label-picker.xml"; then
+    tap_node "Show roots|إظهار الجذور|Open navigation drawer" "$label-roots" >/dev/null 2>&1 || true
+    sleep 3
+    tap_node "Downloads|التنزيلات" "$label-downloads" >/dev/null 2>&1 || true
+    sleep 6
+  fi
+  tap_node "List view|عرض القائمة" "$label-list" >/dev/null 2>&1 || true
+  sleep 4
+  for attempt in 1 2 3; do
+    if tap_node "$needle" "$label-pick"; then picked=1; else picked=""; fi
+    sleep 14
+    in_app && return 0
+  done
+  if [ -n "$picked" ]; then
+    echo "the picker still holds the screen; confirming the selection"
+    tap_node "Open|فتح|Select|تحديد|Add|إضافة|Done|تم" "$label-confirm" || adb shell input keyevent 66
+    sleep 14
+    in_app && return 0
+    echo "confirmation did not return; trying the keyboard path"
+    adb shell input keyevent 20 >/dev/null 2>&1 || true
+    sleep 3
+    adb shell input keyevent 66 >/dev/null 2>&1 || true
+    sleep 14
+    in_app && return 0
+  fi
+  return 1
+}
+
 echo "--- import flow: tap the import action"
 if ! tap_node "Import document|استيراد مستند|Import" import; then
   echo "note: the import action was not on the home screen; skipping the import flow"
@@ -604,9 +643,9 @@ if [ -z "$ZOOM_LINE" ]; then
   # reported plainly instead, and the screenshot shows what the reader did.
   echo "note: the pinch did not change the zoom; see zoom-pinch.png and the pinch line above"
 else
-  echo "the pinch landed at $ZOOM_LINE"
+  echo "the pinch landed at $ZOOM_LINE (between fit width and the 200% double tap)"
 fi
-echo "the pinch landed at $ZOOM_LINE, which is between fit width and the 200% double tap"
+
 # Back to fit width for the rest of the walk: a pinch inward does that, and so does the double tap.
 python3 "$(dirname "$0")/pinch.py" in --steps 14 --duration 700 --center 540,900 --span 480 >/dev/null 2>&1 || true
 sleep 8
@@ -642,21 +681,6 @@ sleep 8
 
 # import_from_picker <needle> <label>: the picker opens on Recent, which does not list a file
 # pushed a moment ago, so the walk goes through the Downloads root every time.
-import_from_picker() {
-  local needle="$1" label="$2"
-  tap_node "Import document|استيراد مستند|Import" "$label-import" || return 1
-  sleep 18
-  tap_node "Show roots|إظهار الجذور|Open navigation drawer" "$label-roots" >/dev/null 2>&1 || true
-  sleep 3
-  tap_node "Downloads|التنزيلات" "$label-downloads" >/dev/null 2>&1 || true
-  sleep 6
-  tap_node "List view|عرض القائمة" "$label-list" >/dev/null 2>&1 || true
-  sleep 4
-  tap_node "$needle" "$label-pick" || return 1
-  sleep 16
-  in_app
-}
-
 import_from_picker "docura-test.docx" word || fail_walk "the Word file could not be imported from the picker"
 sleep 6
 if ! tap_node "docura-test.docx" word-open; then
