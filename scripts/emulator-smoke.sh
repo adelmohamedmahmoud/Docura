@@ -363,6 +363,27 @@ sleep 8
 # the picker itself, and then for the imported file to show up as a card.
 picker_up() { foreground | grep -q 'documentsui'; }
 
+# DocumentsUI ignores injected taps on this image, so the walk moves the picker's focus onto the
+# file with the d-pad and presses Enter only once the dump says that row is the focused one.
+choose_by_keyboard() {
+  local needle="$1" label="$2" attempt verdict
+  for attempt in $(seq 1 8); do
+    if ! picker_up; then return 1; fi
+    verdict=$(dump_ui | python3 "$(dirname "$0")/uiautomator-focus.py" "$needle" 2>/dev/null)
+    case "$verdict" in
+      enter)
+        echo "the picker's focus is on '$needle'; pressing Enter"
+        adb shell input keyevent 66 >/dev/null 2>&1 || true
+        sleep 8
+        return 0
+        ;;
+    esac
+    adb shell input keyevent 20 >/dev/null 2>&1 || true
+    sleep 2
+  done
+  return 1
+}
+
 wait_for_card() {
   local needle="$1" base attempt
   base="${needle%.*}"
@@ -409,19 +430,24 @@ import_from_picker() {
     tap_node "$needle" "$label-pick" >/dev/null 2>&1 || true
     sleep 10
     if in_app && wait_for_card "$needle"; then return 0; fi
-    echo "the tap did not choose the file; pressing Enter on the focused row"
-    adb shell input keyevent 66 >/dev/null 2>&1 || true
-    sleep 8
-    if in_app && wait_for_card "$needle"; then return 0; fi
-    adb shell input keyevent 20 >/dev/null 2>&1 || true
-    sleep 2
-    adb shell input keyevent 66 >/dev/null 2>&1 || true
-    sleep 10
-    if in_app && wait_for_card "$needle"; then return 0; fi
-    echo "Enter did not choose it either; looking for a confirmation button"
+    echo "the tap did not choose the file; moving the picker's focus onto it"
+    if choose_by_keyboard "$needle" "$label"; then
+      if in_app && wait_for_card "$needle"; then return 0; fi
+    fi
+    echo "the keyboard did not choose it either; looking for a confirmation button"
     tap_node "Open|فتح|Select|تحديد|Add|إضافة|Done|تم" "$label-confirm" >/dev/null 2>&1 || true
     sleep 10
     if in_app && wait_for_card "$needle"; then return 0; fi
+    if picker_up; then
+      echo "no key moved the focus onto it; searching the picker for the file name"
+      tap_node "desc:Search|Search|بحث" "$label-search" >/dev/null 2>&1 || true
+      sleep 4
+      adb shell input text "$needle" >/dev/null 2>&1 || true
+      sleep 6
+      if choose_by_keyboard "$needle" "$label"; then
+        if in_app && wait_for_card "$needle"; then return 0; fi
+      fi
+    fi
 
     printf '%s\n' "$(dump_ui)" > "$LOGS/ui-$label-picker-fail.xml"
     adb shell screencap -p "/sdcard/docura-$label-picker.png" >/dev/null 2>&1 || true
