@@ -28,7 +28,7 @@ export function FileTile({
     <Pressable
       onPress={onPress}
       onLongPress={onLongPress}
-      delayLongPress={280}
+      delayLongPress={500}
       accessibilityRole="button"
       accessibilityLabel={doc.name}
       style={{ width }}
@@ -103,7 +103,7 @@ export function FileRow({
     <Pressable
       onPress={onPress}
       onLongPress={onLongPress}
-      delayLongPress={280}
+      delayLongPress={500}
       accessibilityRole="button"
       accessibilityLabel={doc.name}
       style={({ pressed }) => ({

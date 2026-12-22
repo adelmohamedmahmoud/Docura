@@ -153,7 +153,7 @@ export function HomeScreen({ onOpenSearch, onOpenDocument, onNavigate, onFileAct
                   key={doc.id}
                   onPress={() => onOpenDocument(doc.id)}
                   onLongPress={() => onFileActions?.(doc)}
-                  delayLongPress={280}
+                  delayLongPress={500}
                   style={{ width: 122 }}
                   accessibilityLabel={doc.name}
                 >

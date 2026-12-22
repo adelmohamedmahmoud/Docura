@@ -439,11 +439,32 @@ page_now() {
   grep -o 'page [0-9] of [0-9]' "$xml" | head -1
 }
 
+# open_document <needle> <label>: tap the card and make sure the document opened. A tap that lands
+# as a long press opens the file menu instead, so a menu on screen is dismissed and the tap tried
+# again; the walk must not read a menu as a reader.
+open_document() {
+  local needle="$1" label="$2" attempt xml
+  for attempt in 1 2 3; do
+    tap_node "$needle" "$label" || return 1
+    sleep 12
+    xml="$(dump_ui)"
+    printf '%s\n' "$xml" > "$LOGS/ui-$label-$attempt.xml"
+    if printf '%s' "$xml" | grep -q "تنزيل\|Download"; then
+      echo "note: the tap opened the file menu instead of the document; dismissing it and tapping again"
+      adb shell input keyevent 4 >/dev/null 2>&1 || true
+      sleep 6
+      continue
+    fi
+    return 0
+  done
+  return 1
+}
+
 echo "--- proof 1: the reader draws the page he opens"
 READER_DOC=""
-if tap_node "محاضرات" open-doc; then
+if open_document "محاضرات" open-doc; then
   READER_DOC=fixture
-elif tap_node "docura-text" open-doc-tool; then
+elif open_document "docura-text" open-doc-tool; then
   echo "note: the imported test file was not there; opening the tool's output instead"
   READER_DOC=docura-text
 fi
