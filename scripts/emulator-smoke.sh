@@ -610,6 +610,12 @@ fi
 echo "--- trash: the deleted file waits there"
 if tap_node "Settings|الإعدادات" tab-settings-trash; then
   sleep 8
+  # The trash row sits below the fold on Settings; without this the walk looks for it on a screen
+  # that never showed it.
+  adb shell input swipe 540 1450 540 650 300 >/dev/null 2>&1 || true
+  sleep 3
+  adb shell input swipe 540 1450 540 650 300 >/dev/null 2>&1 || true
+  sleep 4
   if tap_node "سلة المهملات|Trash" trash-open; then
     sleep 10
     printf '%s\n' "$(dump_ui)" > "$LOGS/ui-trash.xml"
