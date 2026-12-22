@@ -22,6 +22,17 @@ import { toolkitAvailable } from '../services/nativeToolkit';
 
 const EMPTY_ANNOTATIONS: Annotation[] = [];
 
+/**
+ * The page bitmap, on its own.
+ *
+ * It is memoised on purpose: while a finger is moving the reader re-renders on every frame to
+ * draw the ink, and without this the bitmap was redrawn with it, which is what made the stroke
+ * lag behind the hand.
+ */
+const PageBitmap = React.memo(function PageBitmap({ uri }: { uri: string }) {
+  return <Image source={{ uri }} style={{ width: '100%', height: '100%', objectFit: 'contain' }} resizeMode="contain" />;
+});
+
 export type PdfReaderScreenProps = {
   source: PdfPageSource;
   /** Last page the user was on, restored on open. 0-based. */
@@ -222,6 +233,15 @@ export function PdfReaderScreen({
    */
   const pixelRatio = Math.max(2, Math.min(3, PixelRatio.get() || 2));
   const [zoom, setZoom] = useState(1);
+  /**
+   * A pinch scales the pages while the fingers are down and the reader commits the result on
+   * release. Scaling the layout every frame re-rendered every page, which is what made a pinch
+   * feel like it was snapping between two levels instead of following the hand.
+   */
+  const [pinchScale, setPinchScale] = useState(1);
+  const pinchScaleRef = useRef(1);
+  pinchScaleRef.current = pinchScale;
+  const pinchStart = useRef({ distance: 0, zoom: 1 });
   const pageBoxWidth = Math.round(pageWidth * zoom);
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
@@ -285,6 +305,10 @@ export function PdfReaderScreen({
    * Without this the reader mounted with the right document and drew empty boxes, which looks
    * exactly like a document that failed to open.
    */
+  // One state update per frame, not one per touch event: the ink has to keep up with the finger
+  // without re-rendering the page bitmap behind it.
+  const pendingPoint = useRef<Record<number, { x: number; y: number } | null>>({});
+  const frameHandle = useRef<Record<number, number | null>>({});
   const [prepared, setPrepared] = useState(0);
   // A page that failed once is not retried on every render: that would spin.
   const attemptedPages = useRef(new Set<number>());
@@ -375,15 +399,52 @@ export function PdfReaderScreen({
    */
   const swipe = useRef(
     PanResponder.create({
-      onMoveShouldSetPanResponder: (_event, gesture) =>
+      onMoveShouldSetPanResponder: (event, gesture) =>
+        event.nativeEvent.touches.length === 1 &&
         toolRef.current === 'read' &&
-        zoomRef.current === 1 &&
+        // A zoomed page pans sideways with one finger, so a turn only happens at fit width.
+        zoomRef.current <= 1.01 &&
         Math.abs(gesture.dx) > 14 &&
         Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.5,
       onPanResponderRelease: (_event, gesture) => {
         if (gesture.dx <= -46) goToPageRef.current(currentRef.current + 1);
         else if (gesture.dx >= 46) goToPageRef.current(currentRef.current - 1);
       },
+    }),
+  );
+
+  /**
+   * A pinch follows the fingers.
+   *
+   * Two fingers are never a mark and never a page turn: they scale the pages while they are down,
+   * and on release the reader renders the page again at the density it landed on, so the zoom
+   * stays sharp instead of magnifying one bitmap. Zoom runs from fit-width to 4x.
+   */
+  const pinch = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponderCapture: (event) => event.nativeEvent.touches.length === 2,
+      onMoveShouldSetPanResponderCapture: (event) => event.nativeEvent.touches.length === 2,
+      onPanResponderGrant: (event) => {
+        const [first, second] = event.nativeEvent.touches;
+        if (!first || !second) return;
+        pinchStart.current = {
+          distance: Math.hypot(first.pageX - second.pageX, first.pageY - second.pageY),
+          zoom: zoomRef.current,
+        };
+      },
+      onPanResponderMove: (event) => {
+        const [first, second] = event.nativeEvent.touches;
+        if (!first || !second || pinchStart.current.distance <= 0) return;
+        const distance = Math.hypot(first.pageX - second.pageX, first.pageY - second.pageY);
+        const scale = distance / pinchStart.current.distance;
+        setPinchScale(Math.min(4, Math.max(0.5, scale)));
+      },
+      onPanResponderRelease: () => {
+        const landed = Math.min(4, Math.max(1, pinchStart.current.zoom * pinchScaleRef.current));
+        setPinchScale(1);
+        if (Math.abs(landed - zoomRef.current) > 0.03) setZoom(landed);
+      },
+      onPanResponderTerminate: () => setPinchScale(1),
     }),
   );
 
@@ -432,6 +493,7 @@ export function PdfReaderScreen({
   return (
     <View
       style={{ flex: 1, backgroundColor: theme.scheme === 'dark' ? '#0B0B0C' : '#E8E8EC' }}
+      {...pinch.current.panHandlers}
       {...swipe.current.panHandlers}
     >
       <Pressable onPress={onPageTap} style={{ flex: 1 }}>
@@ -448,6 +510,7 @@ export function PdfReaderScreen({
           )
         }
       >
+        <View style={{ transform: [{ scale: pinchScale }] }}>
         {Array.from({ length: source.pageCount }).map((_, index) => {
           const page = source.page(index);
           const boxWidth = pageBoxWidth;
@@ -473,20 +536,26 @@ export function PdfReaderScreen({
           const drawing = tool !== 'read';
           const responder = PanResponder.create({
             // Reading never draws: the page only claims touches once a tool is chosen.
-            onStartShouldSetPanResponder: () => drawing,
-            onMoveShouldSetPanResponder: () => drawing,
+            onStartShouldSetPanResponder: (event) => drawing && event.nativeEvent.touches.length === 1,
+            onMoveShouldSetPanResponder: (event) => drawing && event.nativeEvent.touches.length === 1,
             onPanResponderGrant: (event) => {
               measurePage(index);
               const point = toPage(event.nativeEvent.pageX, event.nativeEvent.pageY);
               setDrag({ page: index, start: point, current: point, path: [point] });
             },
             onPanResponderMove: (event) => {
-              const point = toPage(event.nativeEvent.pageX, event.nativeEvent.pageY);
-              setDrag((value) =>
-                value && value.page === index
-                  ? { ...value, current: point, path: [...value.path, point] }
-                  : value,
-              );
+              pendingPoint.current[index] = toPage(event.nativeEvent.pageX, event.nativeEvent.pageY);
+              if (frameHandle.current[index] != null) return;
+              frameHandle.current[index] = requestAnimationFrame(() => {
+                frameHandle.current[index] = null;
+                const point = pendingPoint.current[index];
+                if (!point) return;
+                setDrag((value) =>
+                  value && value.page === index
+                    ? { ...value, current: point, path: [...value.path, point] }
+                    : value,
+                );
+              });
             },
             onPanResponderRelease: () => {
               setDrag((value) => {
@@ -592,11 +661,7 @@ export function PdfReaderScreen({
               }}
             >
               {page ? (
-                <Image
-                  source={{ uri: page.uri }}
-                  style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-                  resizeMode="contain"
-                />
+                <PageBitmap uri={page.uri} />
               ) : (
                 <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
                   <Text
@@ -650,6 +715,24 @@ export function PdfReaderScreen({
                     </Svg>
                   ))}
 
+                {drag && drag.page === index && (tool === 'pen' || activeKind === 'ink') && drag.path.length > 1 ? (
+                  <Svg
+                    pointerEvents="none"
+                    width={boxWidth}
+                    height={boxHeight}
+                    style={{ position: 'absolute', left: 0, top: 0 }}
+                  >
+                    <Polyline
+                      points={drag.path.map((point) => `${point.x * boxWidth},${point.y * boxHeight}`).join(' ')}
+                      fill="none"
+                      stroke={activeColor}
+                      strokeWidth={Math.max(1.5, (markSize ?? 0.006) * boxWidth)}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </Svg>
+                ) : null}
+
                 {drag && drag.page === index && tool === 'eraser' ? (
                   <View
                     pointerEvents="none"
@@ -689,6 +772,7 @@ export function PdfReaderScreen({
             </View>
           );
         })}
+        </View>
       </ScrollView>
       </Pressable>
 
@@ -730,7 +814,9 @@ export function PdfReaderScreen({
                   {source.title}
                 </Text>
                 <Text variant="caption2" color="secondary">
-                  {`${n(current + 1)} ${t('common.of')} ${n(source.pageCount)}`}
+                  {`${n(current + 1)} ${t('common.of')} ${n(source.pageCount)}${
+                    zoom > 1.02 ? ` · ${Math.round(zoom * 100)}%` : ''
+                  }`}
                 </Text>
               </View>
               <Pressable onPress={() => setDownloadOpen(true)} accessibilityLabel={t('download.title')} style={{ padding: theme.spacing.sm }}>
